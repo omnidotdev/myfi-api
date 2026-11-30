@@ -76,9 +76,14 @@ const categorizationSuggestRoutes = new Elysia({
         return { error: "AI categorization is unavailable right now" };
       }
 
+      // The model's answer was still unusable after one retry; nothing is
+      // saved and the app offers another try
       if (!outcome.value) {
         set.status = 422;
-        return { error: "No confident suggestion for this transaction" };
+        return {
+          error:
+            "Could not suggest a category for this transaction. Please try again.",
+        };
       }
 
       return { suggestion: outcome.value };
