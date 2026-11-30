@@ -24,19 +24,22 @@ const mockRun = mock(
 mock.module("lib/ai/bookAi", () => ({ default: { run: mockRun } }));
 
 const anthropicOptions: unknown[] = [];
-const mockCreate = mock(async () => ({
-  content: [
-    {
-      type: "tool_use",
-      input: {
-        debitAccountId: "a1",
-        creditAccountId: "a2",
-        confidence: 0.9,
-        rationale: "Office purchase",
+type CreateResult = { content: Array<{ type: string; input?: unknown }> };
+const mockCreate = mock(
+  async (): Promise<CreateResult> => ({
+    content: [
+      {
+        type: "tool_use",
+        input: {
+          debitAccountId: "a1",
+          creditAccountId: "a2",
+          confidence: 0.9,
+          rationale: "Office purchase",
+        },
       },
-    },
-  ],
-}));
+    ],
+  }),
+);
 mock.module("@anthropic-ai/sdk", () => ({
   default: class {
     messages = { create: mockCreate };
@@ -96,5 +99,35 @@ describe("suggestCategory scoping", () => {
 
     expect(outcome).toEqual({ status: "ok", value: null });
     expect(mockRun).not.toHaveBeenCalled();
+  });
+
+  test("asks once more after an unusable answer and returns the retry's suggestion", async () => {
+    setSelectResults([accounts]);
+    mockCreate.mockResolvedValueOnce({ content: [] });
+
+    const outcome = await suggestCategory("book-1", txn, ACTOR_ID);
+
+    expect(mockCreate).toHaveBeenCalledTimes(2);
+    expect(outcome.status).toBe("ok");
+    expect(outcome.status === "ok" && outcome.value?.debitAccountId).toBe("a1");
+  });
+
+  test("returns no suggestion after the single retry is also unusable", async () => {
+    setSelectResults([accounts]);
+    const hallucinated = {
+      content: [
+        {
+          type: "tool_use",
+          input: { debitAccountId: "nope", creditAccountId: "a2" },
+        },
+      ],
+    };
+    mockCreate.mockResolvedValueOnce(hallucinated);
+    mockCreate.mockResolvedValueOnce(hallucinated);
+
+    const outcome = await suggestCategory("book-1", txn, ACTOR_ID);
+
+    expect(mockCreate).toHaveBeenCalledTimes(2);
+    expect(outcome).toEqual({ status: "ok", value: null });
   });
 });

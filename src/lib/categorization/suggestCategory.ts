@@ -1,6 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { and, eq } from "drizzle-orm";
 
+import askOnceMore from "lib/ai/askOnceMore";
 import bookAi from "lib/ai/bookAi";
 import { suggestModel } from "lib/ai/models";
 import { SYNAPSE_BASE_URL, synapseProvisioner } from "lib/ai/synapse";
@@ -141,8 +142,9 @@ const SYSTEM_PROMPT =
  * workspace under its included AI allowance. Returns `payment_required` when
  * the gateway refuses because the workspace is not paying for managed AI,
  * `allowance_used` on any other 402, and `unavailable` when AI is not
- * configured or the gateway fails; an `ok` value is null when the model's
- * answer does not validate against the book's chart of accounts. Reads are
+ * configured or the gateway fails; an `ok` value is null when the book has no
+ * accounts or the model's answer still does not validate against the book's
+ * chart of accounts after one retry. Reads are
  * book-scoped by the caller's bookAccess check
  * @param bookId - Book the transaction belongs to
  * @param txn - Transaction to categorize
@@ -175,52 +177,60 @@ export const suggestCategory = async (
     { bookId, actorId, mode: "interactive" },
     async (apiKey) => {
       const client = gatewayAnthropic(apiKey, baseURL);
-      const response = await client.messages.create({
-        model: MODEL,
-        max_tokens: 1024,
-        system: SYSTEM_PROMPT,
-        tools: [
-          {
-            name: "categorize_transaction",
-            description:
-              "Record the chosen debit and credit accounts for the transaction.",
-            input_schema: {
-              type: "object",
-              properties: {
-                debitAccountId: {
-                  type: "string",
-                  description: "Account id to debit (from the provided chart)",
+
+      // An unusable answer (no tool call, a cut-off or malformed one, or
+      // accounts outside the chart) is asked for once more before the user
+      // is told to try again
+      return askOnceMore(async () => {
+        const response = await client.messages.create({
+          model: MODEL,
+          max_tokens: 1024,
+          system: SYSTEM_PROMPT,
+          tools: [
+            {
+              name: "categorize_transaction",
+              description:
+                "Record the chosen debit and credit accounts for the transaction.",
+              input_schema: {
+                type: "object",
+                properties: {
+                  debitAccountId: {
+                    type: "string",
+                    description:
+                      "Account id to debit (from the provided chart)",
+                  },
+                  creditAccountId: {
+                    type: "string",
+                    description:
+                      "Account id to credit (from the provided chart)",
+                  },
+                  confidence: {
+                    type: "number",
+                    description: "Confidence from 0 to 1",
+                  },
+                  rationale: {
+                    type: "string",
+                    description: "One-sentence explanation",
+                  },
                 },
-                creditAccountId: {
-                  type: "string",
-                  description: "Account id to credit (from the provided chart)",
-                },
-                confidence: {
-                  type: "number",
-                  description: "Confidence from 0 to 1",
-                },
-                rationale: {
-                  type: "string",
-                  description: "One-sentence explanation",
-                },
+                required: [
+                  "debitAccountId",
+                  "creditAccountId",
+                  "confidence",
+                  "rationale",
+                ],
               },
-              required: [
-                "debitAccountId",
-                "creditAccountId",
-                "confidence",
-                "rationale",
-              ],
             },
-          },
-        ],
-        tool_choice: { type: "tool", name: "categorize_transaction" },
-        messages: [{ role: "user", content: buildPrompt(accounts, txn) }],
+          ],
+          tool_choice: { type: "tool", name: "categorize_transaction" },
+          messages: [{ role: "user", content: buildPrompt(accounts, txn) }],
+        });
+
+        const toolUse = response.content.find((b) => b.type === "tool_use");
+        if (!toolUse || toolUse.type !== "tool_use") return null;
+
+        return validateSuggestion(toolUse.input, accounts);
       });
-
-      const toolUse = response.content.find((b) => b.type === "tool_use");
-      if (!toolUse || toolUse.type !== "tool_use") return null;
-
-      return validateSuggestion(toolUse.input, accounts);
     },
   );
 };
