@@ -14,7 +14,11 @@ import { postDepreciation } from "lib/depreciation";
 import { saveNetWorthSnapshot } from "lib/netWorth/netWorthService";
 import syncTransactions from "lib/plaid/syncTransactions";
 import { notifications } from "lib/providers";
-import { buildBooksReadyEmail } from "./closeNotifications";
+import { getWorkspaceUrl } from "./closeLinks";
+import {
+  buildBooksReadyEmail,
+  buildCloseBlockedEmail,
+} from "./closeNotifications";
 
 // Close notifications go to the MyFi admin address. Per-owner/editor delivery
 // would need a Gatekeeper userId -> email lookup (identity is not stored
@@ -229,7 +233,7 @@ const runMonthlyClose = async (): Promise<CloseResult[]> => {
       });
 
       // Notify the admin about the blocker
-      notifyBlockedPeriod(book.name, year, month, blockers).catch((err) =>
+      notifyBlockedPeriod(book, year, month, blockers).catch((err) =>
         console.error(
           `[MonthlyClose] Failed to send blocker notification for "${book.name}":`,
           err,
@@ -299,7 +303,7 @@ const runMonthlyClose = async (): Promise<CloseResult[]> => {
 
       // Let the owner know the books are ready (fire-and-forget, like the
       // blocked-period notification)
-      notifyBooksReady(book.name, year, month).catch((err) =>
+      notifyBooksReady(book, year, month).catch((err) =>
         console.error(
           `[MonthlyClose] Failed to send books-ready notification for "${book.name}":`,
           err,
@@ -353,11 +357,16 @@ const runMonthlyClose = async (): Promise<CloseResult[]> => {
  * Send email notification when a period closes cleanly.
  */
 const notifyBooksReady = async (
-  bookName: string,
+  book: { name: string; organizationId: string },
   year: number,
   month: number,
 ) => {
-  const { subject, body } = buildBooksReadyEmail({ bookName, year, month });
+  const { subject, body } = buildBooksReadyEmail({
+    bookName: book.name,
+    year,
+    month,
+    workspaceUrl: await getWorkspaceUrl(book.organizationId),
+  });
   await notifications.sendEmail({
     to: CLOSE_NOTIFICATION_RECIPIENT,
     subject,
@@ -369,33 +378,18 @@ const notifyBooksReady = async (
  * Send email notification when a period close is blocked.
  */
 const notifyBlockedPeriod = async (
-  bookName: string,
+  book: { name: string; organizationId: string },
   year: number,
   month: number,
   blockers: { pendingReviewCount: number; trialBalanceOff?: boolean },
 ) => {
-  const periodLabel = `${new Date(year, month - 1).toLocaleString("en-US", { month: "long" })} ${year}`;
-
-  const reasons: string[] = [];
-  if (blockers.pendingReviewCount > 0) {
-    reasons.push(
-      `${blockers.pendingReviewCount} item${blockers.pendingReviewCount > 1 ? "s" : ""} pending review`,
-    );
-  }
-  if (blockers.trialBalanceOff) {
-    reasons.push("trial balance is out of balance");
-  }
-
-  const subject = `[MyFi] Monthly close blocked for "${bookName}" (${periodLabel})`;
-  const body = [
-    `The monthly close for "${bookName}" could not complete for ${periodLabel}.`,
-    "",
-    "Blocking issues:",
-    ...reasons.map((r) => `  - ${r}`),
-    "",
-    "Please resolve these items and the next scheduled close will retry automatically.",
-  ].join("\n");
-
+  const { subject, body } = buildCloseBlockedEmail({
+    bookName: book.name,
+    year,
+    month,
+    blockers,
+    workspaceUrl: await getWorkspaceUrl(book.organizationId),
+  });
   await notifications.sendEmail({
     to: CLOSE_NOTIFICATION_RECIPIENT,
     subject,
