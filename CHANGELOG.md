@@ -1,0 +1,33 @@
+# @omnidotdev/myfi-api
+
+## 0.1.0
+
+### Minor Changes
+
+- [#22](https://github.com/omnidotdev/myfi-api/pull/22) [`4caa5d2`](https://github.com/omnidotdev/myfi-api/commit/4caa5d2f9d3ec7cbba240ef36dc38dfa5f317465) Thanks [@coopbri](https://github.com/coopbri)! - AI categorization suggestions now tell you when a workspace needs Omni credits or a Pro plan to use AI, instead of reporting that its AI allowance is used up. Background categorization keeps using your rules in the meantime.
+
+- [#33](https://github.com/omnidotdev/myfi-api/pull/33) [`8439020`](https://github.com/omnidotdev/myfi-api/commit/84390200e7a5340d641e1bccb8750857007c247d) Thanks [@coopbri](https://github.com/coopbri)! - GraphQL lists are now capped at 100 rows per request: a `first` or `last` over 100 is refused (fetch more with `after: pageInfo.endCursor`), and a list queried with neither returns its first 100 rows instead of the whole table. The query cost limit now prices every list at the rows it reads, including a `first` passed as a variable, which it used to count as one row; the default limit, previously unset (no cost limit when the env var is missing), is now 970,000.
+
+- [#23](https://github.com/omnidotdev/myfi-api/pull/23) [`27bd3ae`](https://github.com/omnidotdev/myfi-api/commit/27bd3aebd389d9a1f10c59791eb6a37d700df67c) Thanks [@coopbri](https://github.com/coopbri)! - Deleting a workspace now deletes its MyFi books with everything in them. Before the books go, their bank connections are removed at Plaid, payroll connections are revoked at Gusto, and attached files and documents are deleted from storage. Deleting a book, or purging your books from a workspace, now releases those connections and files too, instead of leaving them behind
+
+### Patch Changes
+
+- [#29](https://github.com/omnidotdev/myfi-api/pull/29) [`a7cf5a6`](https://github.com/omnidotdev/myfi-api/commit/a7cf5a612a8ae6d61cbc062891b4b0102480d5fd) Thanks [@coopbri](https://github.com/coopbri)! - The production build now runs in production mode, so API errors no longer include internal details and GraphQL runs without development overhead
+
+- [#31](https://github.com/omnidotdev/myfi-api/pull/31) [`4f28f5e`](https://github.com/omnidotdev/myfi-api/commit/4f28f5e18268e37c65fa0cef4cf451af7b84112d) Thanks [@coopbri](https://github.com/coopbri)! - AI categorization asks the model once more when its answer is blank, cut off, malformed, or names accounts outside the book's chart. Import categorization no longer saves such an answer (an unusable confidence can no longer auto-approve an entry, and a missing one no longer fails the import); the transaction stays uncategorized for review. An interactive suggestion that is still unusable after the retry answers with a clear message to try again
+
+- [#30](https://github.com/omnidotdev/myfi-api/pull/30) [`12872ff`](https://github.com/omnidotdev/myfi-api/commit/12872ff15cdef5cc2001e19bf8bd4767bc88e765) Thanks [@coopbri](https://github.com/coopbri)! - Month-end close emails now link the pages they point to: the reports for a closed period, and for a blocked close, the reconciliation queue, the trial balance, and the Close page. The blocked email no longer says the close retries on its own; it says to close the period from the Close page once fixed.
+
+- [`e5f274a`](https://github.com/omnidotdev/myfi-api/commit/e5f274acdc2ea7399c888a51ddbea20fff620b1e) Thanks [@coopbri](https://github.com/coopbri)! - Return a generic "not available yet" message when payroll connection is not provisioned, instead of naming internal configuration.
+
+- [#32](https://github.com/omnidotdev/myfi-api/pull/32) [`7decfd5`](https://github.com/omnidotdev/myfi-api/commit/7decfd5a106466b9e13dd1f64e1db6fe2b030d0f) Thanks [@coopbri](https://github.com/coopbri)! - GraphQL queries are no longer rejected as too expensive or too deep just for being written with fragments: a fragment now counts the same as the fields it selects
+
+- [#21](https://github.com/omnidotdev/myfi-api/pull/21) [`ca08969`](https://github.com/omnidotdev/myfi-api/commit/ca08969d0ab02ae6d241651010029c64428b5106) Thanks [@coopbri](https://github.com/coopbri)! - Remove the unused generated create, update, and delete mutations from the GraphQL schema
+
+  GraphQL is read-only (writes go through the REST API); the schema no longer lists mutations that were already refused.
+
+- [#24](https://github.com/omnidotdev/myfi-api/pull/24) [`fabb218`](https://github.com/omnidotdev/myfi-api/commit/fabb218bfd9b5954c3f3b18e2fbebbb3696ed621) Thanks [@coopbri](https://github.com/coopbri)! - Fix the workspace deletion webhook answering 500 in production: the book access middleware reads every request body first, so the webhook now captures its raw body through its own parse hook
+
+- [#26](https://github.com/omnidotdev/myfi-api/pull/26) [`ead8000`](https://github.com/omnidotdev/myfi-api/commit/ead8000e46fe560872ce94a064669e80a9161282) Thanks [@coopbri](https://github.com/coopbri)! - Fix the Mantle webhook rejecting every delivery from Vortex: it answered 500 because the request body was read after the book access middleware had consumed it, and it rejected invoice and payment events whose optional fields are null or whose amounts are decimal strings. Mantle invoices, payments, and credits now book into the workspace's ledger
+
+- [#25](https://github.com/omnidotdev/myfi-api/pull/25) [`0feaf83`](https://github.com/omnidotdev/myfi-api/commit/0feaf83462874b094e688ce7b9706116c1fba234) Thanks [@coopbri](https://github.com/coopbri)! - Stop writing users' email addresses to the logs: email sends log only the recipient count and message id, by moving to `@omnidotdev/providers` v0.2.0.
