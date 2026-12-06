@@ -29,6 +29,14 @@ export const {
   INTERNAL_JOB_TOKEN,
 } = process.env;
 
+/**
+ * Shared key Gatekeeper presents to `GET /account-export/:userId` when it
+ * builds a person's "Download your data" archive. Read on every request;
+ * unset or blank refuses every export call
+ */
+export const accountExportServiceKey = (): string | undefined =>
+  process.env.ACCOUNT_EXPORT_SERVICE_KEY;
+
 export const isDevEnv = NODE_ENV === "development",
   isProdEnv = NODE_ENV === "production";
 
@@ -61,6 +69,10 @@ const OPTIONAL_INTEGRATIONS: ReadonlyArray<{
   {
     vars: ["IDP_WEBHOOK_SECRET"],
     feature: "deleting a deleted workspace's books (/webhooks/idp)",
+  },
+  {
+    vars: ["ACCOUNT_EXPORT_SERVICE_KEY"],
+    feature: "Download your data exports (/account-export)",
   },
   {
     vars: ["SYNAPSE_BASE_URL", "SYNAPSE_API_URL", "SYNAPSE_GATEWAY_SECRET"],

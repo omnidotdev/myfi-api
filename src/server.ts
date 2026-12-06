@@ -10,6 +10,7 @@ import { Elysia, t } from "elysia";
 import { schema } from "generated/graphql/schema.executable";
 import { useGrafast } from "grafast/envelop";
 
+import accountExportRoutes from "lib/accountExport/accountExportRoutes";
 import bankDepositRoutes from "lib/banking/bankDepositRoutes";
 import billRoutes from "lib/billing/billRoutes";
 import generateBudgetTracking from "lib/budgets/budgetTracking";
@@ -154,12 +155,15 @@ const commit = (() => {
 })();
 
 // Signed inbound webhooks (Mantle invoicing events, Gatekeeper identity events)
-// share one mount. The root mount chain below sits at TypeScript's
+// and Gatekeeper's account export call share one mount, ahead of the user auth
+// boundary: each authenticates the caller with its own shared secret and
+// accepts no user token. The root mount chain below sits at TypeScript's
 // type-instantiation-depth limit, so the group keeps the Mantle webhook's own
 // type and the chain typechecks exactly as before the identity webhook joined
 const publicWebhooks = new Elysia()
   .use(mantleWebhook)
-  .use(idpWebhook) as unknown as typeof mantleWebhook;
+  .use(idpWebhook)
+  .use(accountExportRoutes) as unknown as typeof mantleWebhook;
 
 /**
  * Elysia server.
