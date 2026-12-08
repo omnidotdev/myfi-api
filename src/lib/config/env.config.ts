@@ -7,7 +7,8 @@ export const {
   DATABASE_URL,
   CORS_ALLOWED_ORIGINS,
   AUTH_JWKS_URL,
-  GRAPHQL_MAX_COMPLEXITY_COST = "5000",
+  // Unset uses the armor plugin default sized to the app's largest query
+  GRAPHQL_MAX_COMPLEXITY_COST,
   PLAID_CLIENT_ID,
   PLAID_SECRET,
   PLAID_ENV = "sandbox",
