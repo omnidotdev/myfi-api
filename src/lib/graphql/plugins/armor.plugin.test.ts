@@ -91,8 +91,10 @@ describe("armor cost and depth limits", () => {
   });
 
   it("still rejects a query whose real cost is over the limit", async () => {
+    // about a million rows, over the default limit too, since bun shares
+    // modules across test files and another file may load env.config first
     const errors = await errorsFor(
-      "{ node { children(first: 100) { a b c children(first: 100) { a } } } }",
+      "{ node { children(first: 100) { a b c children(first: 100) { a children(first: 100) { a } } } } }",
     );
 
     expect(errors.some((m) => m.includes("Query Cost limit"))).toBe(true);
