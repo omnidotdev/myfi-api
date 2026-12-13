@@ -1,5 +1,6 @@
 import { and, eq } from "drizzle-orm";
 
+import { assertBookRefs } from "lib/books/bookReferences";
 import { dbPool } from "lib/db/db";
 import {
   recurringInvoiceLineTable,
@@ -74,6 +75,14 @@ export const createRecurringInvoice = async (
   input: CreateRecurringInvoiceInput,
 ): Promise<RecurringInvoiceWithLines> => {
   assertValidTemplate(input);
+
+  // Every referenced row must belong to the template's own book, since each
+  // run carries them onto a new invoice
+  await assertBookRefs(input.bookId, {
+    customer: [input.customerId],
+    account: input.lines.map((line) => line.incomeAccountId),
+    taxJurisdiction: input.lines.map((line) => line.taxJurisdictionId),
+  });
 
   return dbPool.transaction(async (tx) => {
     const [template] = await tx
@@ -159,6 +168,12 @@ export const updateRecurringInvoice = async (
   }
   if (input.lines !== undefined && input.lines.length === 0) {
     throw new Error("A recurring invoice needs at least one line");
+  }
+  if (input.lines !== undefined) {
+    await assertBookRefs(bookId, {
+      account: input.lines.map((line) => line.incomeAccountId),
+      taxJurisdiction: input.lines.map((line) => line.taxJurisdictionId),
+    });
   }
 
   return dbPool.transaction(async (tx) => {

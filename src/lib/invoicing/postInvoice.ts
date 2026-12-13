@@ -2,6 +2,7 @@ import { and, asc, eq, inArray } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 import { isPeriodLocked } from "lib/accounting/periodLock";
+import { findForeignBookRef } from "lib/books/bookReferences";
 import { dbPool } from "lib/db/db";
 import {
   accountTable,
@@ -86,7 +87,8 @@ export const postInvoice = async (
   }
 
   // Lines joined to their primary and (optional) secondary tax jurisdiction for
-  // the rates and payable accounts
+  // the rates and payable accounts. The joins only match the invoice's own
+  // book, so a jurisdiction from another book never supplies a rate here
   const secondaryTax = alias(taxJurisdictionTable, "secondary_tax");
   const lineRows = await dbPool
     .select({
@@ -106,11 +108,17 @@ export const postInvoice = async (
     .from(invoiceLineTable)
     .leftJoin(
       taxJurisdictionTable,
-      eq(invoiceLineTable.taxJurisdictionId, taxJurisdictionTable.id),
+      and(
+        eq(invoiceLineTable.taxJurisdictionId, taxJurisdictionTable.id),
+        eq(taxJurisdictionTable.bookId, invoice.bookId),
+      ),
     )
     .leftJoin(
       secondaryTax,
-      eq(invoiceLineTable.secondaryTaxJurisdictionId, secondaryTax.id),
+      and(
+        eq(invoiceLineTable.secondaryTaxJurisdictionId, secondaryTax.id),
+        eq(secondaryTax.bookId, invoice.bookId),
+      ),
     )
     .where(eq(invoiceLineTable.invoiceId, invoiceId));
 
@@ -246,6 +254,23 @@ export const postInvoice = async (
         newQuantityOnHand: Number(item.quantityOnHand) - quantity,
       });
     }
+  }
+
+  // A draft stored before its references were checked can still name another
+  // book's jurisdiction or account, so re-check everything the entry would
+  // touch and refuse rather than post across books
+  const foreign = await findForeignBookRef(invoice.bookId, {
+    taxJurisdiction: lineRows.flatMap((row) => [
+      row.taxJurisdictionId,
+      row.secondaryTaxJurisdictionId,
+    ]),
+    account: [
+      ...postings.map((posting) => posting.accountId),
+      ...cogsPlan.flatMap((plan) => [plan.cogsAccountId, plan.assetAccountId]),
+    ],
+  });
+  if (foreign) {
+    throw new Error(`${foreign} on this invoice is not in this book`);
   }
 
   return dbPool.transaction(async (tx) => {

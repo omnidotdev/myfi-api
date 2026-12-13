@@ -15,9 +15,11 @@ import { voidCreditMemo } from "./voidCreditMemo";
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-// Business-rule failures safe to surface; anything else is returned generically
+// Business-rule failures safe to surface; anything else is returned generically.
+// "not in this book" is a draft referencing another book's rows, a 400 rather
+// than a 404 since the memo itself was found
 const isClientError = (message: string): boolean =>
-  /not found|at least one line|balance|positive|Accounts Receivable|different customers|applied|closed period|open or partially|posted credit memo/i.test(
+  /not found|not in this book|at least one line|balance|positive|Accounts Receivable|different customers|applied|closed period|open or partially|posted credit memo/i.test(
     message,
   );
 

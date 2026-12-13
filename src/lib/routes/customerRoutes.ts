@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { Elysia, t } from "elysia";
 
 import { emitAudit } from "lib/audit";
+import { findForeignBookRef } from "lib/books/bookReferences";
 import { dbPool } from "lib/db/db";
 import { customerTable, invoiceTable } from "lib/db/schema";
 import { authorizeBook } from "lib/middleware/bookAccess.middleware";
@@ -52,6 +53,14 @@ const customerRoutes = new Elysia({ prefix: "/api/customers" })
   .post(
     "/",
     async ({ body, set }) => {
+      const foreign = await findForeignBookRef(body.bookId, {
+        priceLevel: [body.priceLevelId],
+      });
+      if (foreign) {
+        set.status = 400;
+        return { error: `${foreign} not found in this book` };
+      }
+
       const [customer] = await dbPool
         .insert(customerTable)
         .values({
@@ -113,6 +122,15 @@ const customerRoutes = new Elysia({ prefix: "/api/customers" })
       // middleware does not guard it: require editor on the customer's own book
       const auth = await authorizeBook(request, existing.bookId, "editor", set);
       if (!auth) return { error: "Forbidden" };
+
+      // A null priceLevelId clears the link, so only a set one is checked
+      const foreign = await findForeignBookRef(existing.bookId, {
+        priceLevel: [body.priceLevelId],
+      });
+      if (foreign) {
+        set.status = 400;
+        return { error: `${foreign} not found in this book` };
+      }
 
       const updates: Record<string, unknown> = {
         updatedAt: new Date().toISOString(),

@@ -5,9 +5,12 @@ import { eq, sql } from "drizzle-orm";
 import {
   accountTable,
   bookTable,
+  creditMemoLineTable,
   creditMemoTable,
   customerTable,
+  inventoryItemTable,
   invoiceTable,
+  journalEntryTable,
   journalLineTable,
   taxJurisdictionTable,
 } from "lib/db/schema";
@@ -193,5 +196,220 @@ describe("credit memos", () => {
       .from(journalLineTable)
       .where(eq(journalLineTable.accountId, ar.id));
     expect(Number(arBalance?.net)).toBe(0);
+  });
+
+  // A caller authorized for one book must not be able to point a credit memo at
+  // another book's customer, income account, tax jurisdiction or item, and a
+  // draft stored before those checks existed must not post across books
+  describe("cross-book references", () => {
+    const seedBook = async (org: string) => {
+      const { db } = harness;
+      const [book] = await db
+        .insert(bookTable)
+        .values({ organizationId: org, name: "CM XB", type: "llc" })
+        .returning();
+      const bookId = book!.id;
+      await acct(bookId, "AR", "asset", "accounts_receivable");
+      const income = await acct(bookId, "Sales", "revenue", "sales");
+      const payable = await acct(bookId, "Tax", "liability", "other_liability");
+      const [jur] = await db
+        .insert(taxJurisdictionTable)
+        .values({
+          bookId,
+          name: "State",
+          rate: "0.100000",
+          filingFrequency: "annually",
+          taxPayableAccountId: payable.id,
+        })
+        .returning();
+      const [customer] = await db
+        .insert(customerTable)
+        .values({ bookId, name: "Buyer" })
+        .returning();
+      const [item] = await db
+        .insert(inventoryItemTable)
+        .values({
+          bookId,
+          name: "Consulting",
+          itemType: "service",
+          incomeAccountId: income.id,
+        })
+        .returning();
+      return {
+        bookId,
+        incomeId: income.id,
+        payableId: payable.id,
+        jurId: jur!.id,
+        customerId: customer!.id,
+        itemId: item!.id,
+      };
+    };
+
+    type Book = Awaited<ReturnType<typeof seedBook>>;
+
+    const draft = (
+      own: Book,
+      overrides: {
+        customerId?: string;
+        incomeAccountId?: string;
+        taxJurisdictionId?: string;
+        inventoryItemId?: string;
+      } = {},
+    ) =>
+      createCreditMemoDraft({
+        bookId: own.bookId,
+        customerId: overrides.customerId ?? own.customerId,
+        number: "CM-X",
+        date: "2026-03-05",
+        lines: [
+          {
+            description: "Refund",
+            quantity: 1,
+            unitPrice: 100,
+            incomeAccountId: overrides.incomeAccountId ?? own.incomeId,
+            taxJurisdictionId: overrides.taxJurisdictionId,
+            inventoryItemId: overrides.inventoryItemId,
+          },
+        ],
+      });
+
+    const memosIn = (bookId: string) =>
+      harness.db
+        .select()
+        .from(creditMemoTable)
+        .where(eq(creditMemoTable.bookId, bookId));
+
+    test("refuses another book's customer", async () => {
+      const own = await seedBook("org_cm_xb_cust");
+      const other = await seedBook("org_cm_xb_cust_other");
+
+      await expect(
+        draft(own, { customerId: other.customerId }),
+      ).rejects.toThrow("Customer not found in this book");
+      expect(await memosIn(own.bookId)).toHaveLength(0);
+    });
+
+    test("refuses another book's income account", async () => {
+      const own = await seedBook("org_cm_xb_acct");
+      const other = await seedBook("org_cm_xb_acct_other");
+
+      await expect(
+        draft(own, { incomeAccountId: other.incomeId }),
+      ).rejects.toThrow("Account not found in this book");
+      expect(await memosIn(own.bookId)).toHaveLength(0);
+    });
+
+    test("refuses another book's tax jurisdiction", async () => {
+      const own = await seedBook("org_cm_xb_tax");
+      const other = await seedBook("org_cm_xb_tax_other");
+
+      await expect(
+        draft(own, { taxJurisdictionId: other.jurId }),
+      ).rejects.toThrow("Tax jurisdiction not found in this book");
+      expect(await memosIn(own.bookId)).toHaveLength(0);
+    });
+
+    test("refuses another book's inventory item", async () => {
+      const own = await seedBook("org_cm_xb_item");
+      const other = await seedBook("org_cm_xb_item_other");
+
+      await expect(
+        draft(own, { inventoryItemId: other.itemId }),
+      ).rejects.toThrow("Inventory item not found in this book");
+      expect(await memosIn(own.bookId)).toHaveLength(0);
+    });
+
+    test("accepts references from the memo's own book", async () => {
+      const own = await seedBook("org_cm_xb_ok");
+
+      const result = await draft(own, {
+        taxJurisdictionId: own.jurId,
+        inventoryItemId: own.itemId,
+      });
+      expect(result.lineCount).toBe(1);
+    });
+
+    // Rows written straight to the table stand in for a draft stored before
+    // the draft-time checks existed
+    const storeDraft = async (
+      own: Book,
+      line: { incomeAccountId: string; taxJurisdictionId?: string },
+    ) => {
+      const [memo] = await harness.db
+        .insert(creditMemoTable)
+        .values({
+          bookId: own.bookId,
+          customerId: own.customerId,
+          number: "CM-OLD",
+          status: "draft",
+          date: "2026-03-05",
+        })
+        .returning();
+      await harness.db.insert(creditMemoLineTable).values({
+        creditMemoId: memo!.id,
+        description: "Refund",
+        quantity: "1.0000",
+        unitPrice: "100.0000",
+        amount: "100.0000",
+        ...line,
+      });
+      return memo!.id;
+    };
+
+    const expectNothingPosted = async (bookId: string, memoId: string) => {
+      const [memo] = await harness.db
+        .select()
+        .from(creditMemoTable)
+        .where(eq(creditMemoTable.id, memoId));
+      expect(memo?.status).toBe("draft");
+      expect(memo?.journalEntryId).toBeNull();
+      const entries = await harness.db
+        .select()
+        .from(journalEntryTable)
+        .where(eq(journalEntryTable.bookId, bookId));
+      expect(entries).toHaveLength(0);
+    };
+
+    test("posting refuses a stored draft debiting another book's income account", async () => {
+      const own = await seedBook("org_cm_xb_post_acct");
+      const other = await seedBook("org_cm_xb_post_acct_other");
+      const memoId = await storeDraft(own, { incomeAccountId: other.incomeId });
+
+      await expect(postCreditMemo(memoId, own.bookId)).rejects.toThrow(
+        "Account on this credit memo is not in this book",
+      );
+      await expectNothingPosted(own.bookId, memoId);
+    });
+
+    test("posting refuses a stored draft taxed by another book's jurisdiction", async () => {
+      const own = await seedBook("org_cm_xb_post_tax");
+      const other = await seedBook("org_cm_xb_post_tax_other");
+      const memoId = await storeDraft(own, {
+        incomeAccountId: own.incomeId,
+        taxJurisdictionId: other.jurId,
+      });
+
+      await expect(postCreditMemo(memoId, own.bookId)).rejects.toThrow(
+        "Tax jurisdiction on this credit memo is not in this book",
+      );
+      await expectNothingPosted(own.bookId, memoId);
+      const otherLines = await harness.db
+        .select()
+        .from(journalLineTable)
+        .where(eq(journalLineTable.accountId, other.payableId));
+      expect(otherLines).toHaveLength(0);
+    });
+
+    test("posting still works for a stored draft whose references are in the book", async () => {
+      const own = await seedBook("org_cm_xb_post_ok");
+      const memoId = await storeDraft(own, {
+        incomeAccountId: own.incomeId,
+        taxJurisdictionId: own.jurId,
+      });
+
+      const result = await postCreditMemo(memoId, own.bookId);
+      expect(result.alreadyPosted).toBe(false);
+      expect(result.total).toBeCloseTo(110, 4);
+    });
   });
 });
