@@ -8,6 +8,7 @@ import {
   customerTable,
   invoiceLineTable,
   invoiceTable,
+  recurringInvoiceLineTable,
   recurringInvoiceTable,
 } from "lib/db/schema";
 import { createTestDb } from "lib/test/realDb";
@@ -235,5 +236,52 @@ describe("materializeRecurringInvoices", () => {
       .from(recurringInvoiceTable)
       .where(eq(recurringInvoiceTable.id, template.id));
     expect(after!.nextRunDate).toBe("2026-04-01");
+  });
+
+  // A template stored before cross-book references were refused can no longer
+  // produce a draft; it must not stop every other template in the run
+  test("a template that cannot generate is skipped without stopping the run", async () => {
+    const good = await seedBook("org_skip_good");
+    const bad = await seedBook("org_skip_bad");
+    const other = await seedBook("org_skip_other");
+    const template = (fx: Fixture) =>
+      createRecurringInvoice({
+        bookId: fx.bookId,
+        customerId: fx.customerId,
+        numberPrefix: "REC-",
+        frequency: "monthly",
+        nextRunDate: "2026-01-01",
+        dueInDays: 30,
+        lines: [
+          {
+            description: "Retainer",
+            quantity: 1,
+            unitPrice: 10,
+            incomeAccountId: fx.incomeAccountId,
+          },
+        ],
+      });
+    const { template: badTemplate } = await template(bad);
+    await template(good);
+
+    // Simulate a legacy row whose line points at another book's account
+    await harness.db
+      .update(recurringInvoiceLineTable)
+      .set({ incomeAccountId: other.incomeAccountId })
+      .where(eq(recurringInvoiceLineTable.recurringInvoiceId, badTemplate.id));
+
+    const result = await materializeRecurringInvoices({ asOf: "2026-01-15" });
+
+    expect(await invoicesFor(good.bookId)).toHaveLength(1);
+    expect(await invoicesFor(bad.bookId)).toHaveLength(0);
+    expect(result.perTemplate.map((r) => r.recurringInvoiceId)).not.toContain(
+      badTemplate.id,
+    );
+    // The skipped template keeps its schedule, so it resumes once fixed
+    const [after] = await harness.db
+      .select()
+      .from(recurringInvoiceTable)
+      .where(eq(recurringInvoiceTable.id, badTemplate.id));
+    expect(after!.nextRunDate).toBe("2026-01-01");
   });
 });

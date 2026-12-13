@@ -19,6 +19,11 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const isClientError = (message: string): boolean =>
   /not found|at least one line|no lines|void|converted|Invalid/i.test(message);
 
+// "not found" means the addressed record is missing (404), unless the message
+// names a row the record points at in another book, which is a bad record (400)
+const isMissingRecord = (message: string): boolean =>
+  /not found/i.test(message) && !/in this book/i.test(message);
+
 /**
  * Purchase order routes, the purchasing mirror of the estimate routes. Reads are
  * book-scoped and ownership-guarded; book access is enforced by the global
@@ -182,7 +187,7 @@ const purchaseOrderRoutes = new Elysia({ prefix: "/api/purchase-orders" })
       } catch (err) {
         const message = err instanceof Error ? err.message : "Convert failed";
         if (isClientError(message)) {
-          set.status = /not found/i.test(message) ? 404 : 400;
+          set.status = isMissingRecord(message) ? 404 : 400;
           return { error: message };
         }
         console.error("[purchase-orders] convert failed:", err);

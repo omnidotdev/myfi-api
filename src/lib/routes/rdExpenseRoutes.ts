@@ -2,6 +2,7 @@ import { and, desc, eq } from "drizzle-orm";
 import { Elysia, t } from "elysia";
 
 import { emitAudit } from "lib/audit";
+import { findForeignBookRef } from "lib/books/bookReferences";
 import { dbPool } from "lib/db/db";
 import { rdExpenseTable } from "lib/db/schema";
 import { authorizeBook } from "lib/middleware/bookAccess.middleware";
@@ -45,6 +46,14 @@ const rdExpenseRoutes = new Elysia({ prefix: "/api/rd-expenses" })
       if (!CATEGORIES.includes(body.category)) {
         set.status = 400;
         return { error: "Unknown category" };
+      }
+
+      const foreign = await findForeignBookRef(body.bookId, {
+        project: [body.projectId],
+      });
+      if (foreign) {
+        set.status = 400;
+        return { error: `${foreign} not found in this book` };
       }
 
       const [expense] = await dbPool
@@ -111,6 +120,14 @@ const rdExpenseRoutes = new Elysia({ prefix: "/api/rd-expenses" })
       if (body.category !== undefined && !CATEGORIES.includes(body.category)) {
         set.status = 400;
         return { error: "Unknown category" };
+      }
+
+      const foreign = await findForeignBookRef(existing.bookId, {
+        project: [body.projectId],
+      });
+      if (foreign) {
+        set.status = 400;
+        return { error: `${foreign} not found in this book` };
       }
 
       const updates: Record<string, unknown> = {};

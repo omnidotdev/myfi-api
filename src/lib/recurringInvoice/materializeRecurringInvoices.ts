@@ -158,7 +158,17 @@ export const materializeRecurringInvoices = async (opts: {
       });
       continue;
     }
-    perTemplate.push(await materializeTemplate(template, lines, asOf));
+    // One template that cannot generate (e.g. a legacy row pointing at another
+    // book's account) must not stop every other book's run. Its schedule is
+    // left as is, so it resumes once the template is fixed
+    try {
+      perTemplate.push(await materializeTemplate(template, lines, asOf));
+    } catch (err) {
+      console.error(
+        `[recurring-invoices] skipped template ${template.id}:`,
+        err instanceof Error ? err.message : err,
+      );
+    }
   }
 
   const generated = perTemplate.reduce((sum, r) => sum + r.generated, 0);

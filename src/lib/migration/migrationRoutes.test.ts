@@ -33,6 +33,16 @@ mock.module("lib/db/db", () => ({
   dbPool: { ...mockDbPool, transaction: mockTransaction },
 }));
 
+// Same-book checks are covered against real Postgres in
+// crossBookConfigRefs.integration.test.ts; here they pass unless a test says
+// otherwise, so the mock select queue only feeds the chart lookup
+const mockFindForeignBookRef = mock(
+  async (_bookId: string, _refs: unknown): Promise<string | null> => null,
+);
+mock.module("lib/books/bookReferences", () => ({
+  findForeignBookRef: mockFindForeignBookRef,
+}));
+
 const migrationRoutes = (await import("./migrationRoutes")).default;
 const app = migrationRoutes;
 
@@ -67,6 +77,8 @@ beforeEach(() => {
   entrySeq = 0;
   txInsertValues.mockClear();
   mockTransaction.mockClear();
+  mockFindForeignBookRef.mockClear();
+  mockFindForeignBookRef.mockImplementation(async () => null);
 });
 
 describe("POST /api/migration/opening-balances/preview", () => {
@@ -160,5 +172,37 @@ describe("POST /api/migration/opening-balances", () => {
 
     expect(res.status).toBe(200);
     expect(body.imported).toBe(3);
+    expect(mockFindForeignBookRef).toHaveBeenCalledWith("book-1", {
+      account: ["acct-ap"],
+    });
+  });
+
+  test("refuses a manual mapping onto an account outside the book", async () => {
+    setSelectResults([[CHART[0], CHART[2]]]);
+    mockFindForeignBookRef.mockImplementation(async () => "Account");
+
+    const res = await upload("/api/migration/opening-balances", {
+      bookId: "book-1",
+      asOf: "2026-08-31",
+      mappings: JSON.stringify({ "Accounts Payable": "acct-elsewhere" }),
+    });
+
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe("Account not found in this book");
+    expect(mockTransaction).not.toHaveBeenCalled();
+  });
+
+  test("rejects mappings that are not an object", async () => {
+    setSelectResults([CHART]);
+
+    const res = await upload("/api/migration/opening-balances", {
+      bookId: "book-1",
+      asOf: "2026-08-31",
+      mappings: "null",
+    });
+
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe("Invalid account mappings");
+    expect(mockTransaction).not.toHaveBeenCalled();
   });
 });

@@ -1,3 +1,4 @@
+import { assertBookRefs } from "lib/books/bookReferences";
 import { dbPool } from "lib/db/db";
 import { estimateLineTable, estimateTable } from "lib/db/schema";
 import {
@@ -55,6 +56,14 @@ export const createEstimateDraft = async (
   if (lines.length === 0) {
     throw new Error("An estimate needs at least one line");
   }
+
+  // Every referenced row must belong to the estimate's own book, since a
+  // conversion later carries them onto an invoice
+  await assertBookRefs(bookId, {
+    customer: [customerId],
+    account: lines.map((line) => line.incomeAccountId),
+    taxJurisdiction: lines.map((line) => line.taxJurisdictionId),
+  });
 
   const priced = lines.map((line, index) => ({
     ...line,

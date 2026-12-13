@@ -7,6 +7,7 @@ import { decryptToken, encryptToken } from "lib/encryption/tokenEncryption";
 import { importTransactions } from "lib/import";
 import { authorizeBook } from "lib/middleware/bookAccess.middleware";
 import { fetchOfxTransactions } from "./ofxClient";
+import { OfxUrlError } from "./ofxUrl";
 
 import type { OfxConnectionConfig } from "./ofxClient";
 
@@ -123,7 +124,16 @@ const ofxRoutes = new Elysia({ prefix: "/api/ofx" })
         .toISOString()
         .split("T")[0];
 
-      const transactions = await fetchOfxTransactions(config, ninetyDaysAgo);
+      let transactions: Awaited<ReturnType<typeof fetchOfxTransactions>>;
+      try {
+        transactions = await fetchOfxTransactions(config, ninetyDaysAgo);
+      } catch (err) {
+        if (err instanceof OfxUrlError) {
+          set.status = 400;
+          return { error: err.message };
+        }
+        throw err;
+      }
 
       const result = await importTransactions({
         bookId: account.bookId,

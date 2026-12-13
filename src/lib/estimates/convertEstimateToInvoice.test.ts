@@ -19,6 +19,13 @@ mock.module("lib/db/db", () => ({
   dbPool: { ...mockDbPool, transaction: mockTransaction },
 }));
 
+// The ids here are placeholders, not rows, so stub the same-book reference
+// check (covered against real Postgres in createInvoiceDraft.test.ts)
+mock.module("lib/books/bookReferences", () => ({
+  assertBookRefs: async () => {},
+  findForeignBookRef: async () => null,
+}));
+
 const { convertEstimateToInvoice } = await import("./convertEstimateToInvoice");
 
 const acceptedEstimate = {

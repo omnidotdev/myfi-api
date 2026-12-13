@@ -7,6 +7,7 @@ import {
   billLineTable,
   billTable,
   bookTable,
+  taxJurisdictionTable,
   vendorTable,
 } from "lib/db/schema";
 import { createTestDb } from "lib/test/realDb";
@@ -139,5 +140,100 @@ describe("createBillDraft", () => {
       .from(billTable)
       .where(eq(billTable.bookId, bookId));
     expect(bills).toHaveLength(0);
+  });
+
+  // A caller authorized for one book must not be able to point a bill at
+  // another book's vendor, expense account or tax jurisdiction
+  describe("cross-book references", () => {
+    const seedJurisdiction = async (bookId: string) => {
+      const payable = await seedAccount(
+        bookId,
+        "Sales Tax Payable",
+        "liability",
+        "other_liability",
+      );
+      const [jurisdiction] = await harness.db
+        .insert(taxJurisdictionTable)
+        .values({
+          bookId,
+          name: "State",
+          rate: "0.080000",
+          filingFrequency: "monthly",
+          taxPayableAccountId: payable.id,
+        })
+        .returning();
+      return jurisdiction!.id;
+    };
+
+    const draft = (
+      bookId: string,
+      vendorId: string,
+      expenseAccountId: string,
+      taxJurisdictionId?: string,
+    ) =>
+      createBillDraft({
+        bookId,
+        vendorId,
+        number: "X-1",
+        billDate: "2026-09-01",
+        dueDate: "2026-10-01",
+        lines: [
+          {
+            description: "Supplies",
+            quantity: 1,
+            unitPrice: 10,
+            expenseAccountId,
+            taxJurisdictionId,
+          },
+        ],
+      });
+
+    const billsIn = (bookId: string) =>
+      harness.db.select().from(billTable).where(eq(billTable.bookId, bookId));
+
+    test("refuses another book's vendor", async () => {
+      const own = await seedBook("org_bxb_vendor_own");
+      const other = await seedBook("org_bxb_vendor_other");
+
+      await expect(
+        draft(own.bookId, other.vendorId, own.supplies.id),
+      ).rejects.toThrow("Vendor not found in this book");
+      expect(await billsIn(own.bookId)).toHaveLength(0);
+    });
+
+    test("refuses another book's expense account", async () => {
+      const own = await seedBook("org_bxb_acct_own");
+      const other = await seedBook("org_bxb_acct_other");
+
+      await expect(
+        draft(own.bookId, own.vendorId, other.supplies.id),
+      ).rejects.toThrow("Account not found in this book");
+      expect(await billsIn(own.bookId)).toHaveLength(0);
+    });
+
+    test("refuses another book's tax jurisdiction", async () => {
+      const own = await seedBook("org_bxb_tax_own");
+      const other = await seedBook("org_bxb_tax_other");
+      const otherTax = await seedJurisdiction(other.bookId);
+
+      await expect(
+        draft(own.bookId, own.vendorId, own.supplies.id, otherTax),
+      ).rejects.toThrow("Tax jurisdiction not found in this book");
+      expect(await billsIn(own.bookId)).toHaveLength(0);
+    });
+
+    test("accepts references from the bill's own book", async () => {
+      const own = await seedBook("org_bxb_ok");
+      const ownTax = await seedJurisdiction(own.bookId);
+
+      const result = await draft(
+        own.bookId,
+        own.vendorId,
+        own.supplies.id,
+        ownTax,
+      );
+      expect(result.lineCount).toBe(1);
+      expect(await billsIn(own.bookId)).toHaveLength(1);
+    });
   });
 });

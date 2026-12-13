@@ -1,7 +1,8 @@
-import { and, desc, eq, lte } from "drizzle-orm";
+import { and, desc, eq, inArray, lte } from "drizzle-orm";
 import { Elysia, t } from "elysia";
 
 import { emitAudit } from "lib/audit";
+import { findForeignBookRef } from "lib/books/bookReferences";
 import { dbPool } from "lib/db/db";
 import {
   journalEntryTable,
@@ -88,8 +89,16 @@ const statementReconciliationRoutes = new Elysia({
   // Start new reconciliation
   .post(
     "/",
-    async ({ body }) => {
+    async ({ body, set }) => {
       const { bookId, accountId, statementDate, statementBalance } = body;
+
+      const foreign = await findForeignBookRef(bookId, {
+        account: [accountId],
+      });
+      if (foreign) {
+        set.status = 400;
+        return { error: `${foreign} not found in this book` };
+      }
 
       // Look up previous completed reconciliation for beginning balance
       const [previous] = await dbPool
@@ -194,10 +203,32 @@ const statementReconciliationRoutes = new Elysia({
         return { error: "Reconciliation is already completed" };
       }
 
-      await dbPool
+      // The line is addressed by its own id, so scope the write to the
+      // reconciliation: a line on the reconciled account, in an entry of the
+      // reconciliation's book. Anything else (another book's line, or another
+      // account's) matches no row and is reported as not found
+      const updated = await dbPool
         .update(journalLineTable)
         .set({ cleared: body.cleared })
-        .where(eq(journalLineTable.id, lineId));
+        .where(
+          and(
+            eq(journalLineTable.id, lineId),
+            eq(journalLineTable.accountId, reconciliation.accountId),
+            inArray(
+              journalLineTable.journalEntryId,
+              dbPool
+                .select({ id: journalEntryTable.id })
+                .from(journalEntryTable)
+                .where(eq(journalEntryTable.bookId, reconciliation.bookId)),
+            ),
+          ),
+        )
+        .returning({ id: journalLineTable.id });
+
+      if (updated.length === 0) {
+        set.status = 404;
+        return { error: "Line not found in this reconciliation" };
+      }
 
       return { success: true };
     },

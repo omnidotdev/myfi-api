@@ -6,6 +6,7 @@ import {
   bookTable,
   customFieldDefinitionTable,
   customFieldValueTable,
+  customerTable,
 } from "lib/db/schema";
 import { createTestDb } from "lib/test/realDb";
 
@@ -43,10 +44,17 @@ describe("setCustomFieldValues", () => {
       .returning()
       .then((r) => r[0]!);
 
+  const seedCustomer = (bookId: string) =>
+    harness.db
+      .insert(customerTable)
+      .values({ bookId, name: "Acme" })
+      .returning()
+      .then((r) => r[0]!.id);
+
   test("inserts then updates a value for an entity (upsert)", async () => {
     const bookId = await seedBook("org_cf_upsert");
     const def = await seedDef(bookId, "Account Rep");
-    const entityId = crypto.randomUUID();
+    const entityId = await seedCustomer(bookId);
 
     await setCustomFieldValues({
       bookId,
@@ -106,5 +114,26 @@ describe("setCustomFieldValues", () => {
         values: [{ definitionId: defB.id, value: "x" }],
       }),
     ).rejects.toThrow(/do not belong to this book/i);
+  });
+
+  test("rejects an entity row from another book", async () => {
+    const bookA = await seedBook("org_cf_entity_a");
+    const bookB = await seedBook("org_cf_entity_b");
+    const defA = await seedDef(bookA, "Region");
+    const customerB = await seedCustomer(bookB);
+
+    await expect(
+      setCustomFieldValues({
+        bookId: bookA,
+        entityId: customerB,
+        values: [{ definitionId: defA.id, value: "x" }],
+      }),
+    ).rejects.toThrow("Customer not found in this book");
+
+    const rows = await harness.db
+      .select()
+      .from(customFieldValueTable)
+      .where(eq(customFieldValueTable.entityId, customerB));
+    expect(rows).toHaveLength(0);
   });
 });

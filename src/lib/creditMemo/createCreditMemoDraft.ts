@@ -1,3 +1,4 @@
+import { assertBookRefs } from "lib/books/bookReferences";
 import { dbPool } from "lib/db/db";
 import { creditMemoLineTable, creditMemoTable } from "lib/db/schema";
 import {
@@ -65,6 +66,14 @@ export const createCreditMemoDraft = async (
   if (lines.length === 0) {
     throw new Error("A credit memo needs at least one line");
   }
+
+  // Every referenced row must belong to the memo's own book
+  await assertBookRefs(bookId, {
+    customer: [customerId],
+    account: lines.map((line) => line.incomeAccountId),
+    taxJurisdiction: lines.map((line) => line.taxJurisdictionId),
+    inventoryItem: lines.map((line) => line.inventoryItemId),
+  });
 
   const priced = lines.map((line, index) => ({
     ...line,

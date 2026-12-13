@@ -4,6 +4,7 @@ import { Elysia, t } from "elysia";
 import { isPeriodLocked, periodFromDate } from "lib/accounting/periodLock";
 import { calculateSchedule } from "lib/amortization/calculateSchedule";
 import { emitAudit } from "lib/audit";
+import { findForeignBookRef } from "lib/books/bookReferences";
 import { dbPool } from "lib/db/db";
 import {
   accountTable,
@@ -68,6 +69,20 @@ const loanRoutes = new Elysia({ prefix: "/api/loans" })
   .post(
     "/",
     async ({ body, set }) => {
+      // Amortization and payoff post to these accounts, so all three must be
+      // the book's own
+      const foreign = await findForeignBookRef(body.bookId, {
+        account: [
+          body.liabilityAccountId,
+          body.interestAccountId,
+          body.paymentAccountId,
+        ],
+      });
+      if (foreign) {
+        set.status = 400;
+        return { error: `${foreign} not found in this book` };
+      }
+
       const [loan] = await dbPool
         .insert(loanTable)
         .values({
@@ -147,7 +162,7 @@ const loanRoutes = new Elysia({ prefix: "/api/loans" })
   )
   .patch(
     "/:id",
-    async ({ params, body, set }) => {
+    async ({ params, body, set, request }) => {
       const { id } = params;
 
       const [existing] = await dbPool
@@ -159,6 +174,11 @@ const loanRoutes = new Elysia({ prefix: "/api/loans" })
         set.status = 404;
         return { error: "Loan not found" };
       }
+
+      // Addressed by loan id, not a `bookId` field, so the global middleware
+      // does not guard it: require editor on the loan's own book
+      const auth = await authorizeBook(request, existing.bookId, "editor", set);
+      if (!auth) return { error: "Forbidden" };
 
       const updates: Record<string, unknown> = {};
       if (body.name !== undefined) updates.name = body.name;
@@ -246,7 +266,7 @@ const loanRoutes = new Elysia({ prefix: "/api/loans" })
       emitAudit({
         type: "myfi.loan.updated",
         organizationId: existing.bookId,
-        actor: { id: "unknown" },
+        actor: { id: auth.userId },
         resource: { type: "loan", id: loan.id, name: loan.name },
         data: { updatedFields: Object.keys(updates) },
       });
@@ -266,7 +286,7 @@ const loanRoutes = new Elysia({ prefix: "/api/loans" })
   )
   .delete(
     "/:id",
-    async ({ params, set }) => {
+    async ({ params, set, request }) => {
       const { id } = params;
 
       const [loan] = await dbPool
@@ -278,6 +298,11 @@ const loanRoutes = new Elysia({ prefix: "/api/loans" })
         set.status = 404;
         return { error: "Loan not found" };
       }
+
+      // Addressed by loan id, not a `bookId` field, so the global middleware
+      // does not guard it: require editor on the loan's own book
+      const auth = await authorizeBook(request, loan.bookId, "editor", set);
+      if (!auth) return { error: "Forbidden" };
 
       // Check for posted entries
       const [postedEntry] = await dbPool
@@ -301,7 +326,7 @@ const loanRoutes = new Elysia({ prefix: "/api/loans" })
       emitAudit({
         type: "myfi.loan.deleted",
         organizationId: loan.bookId,
-        actor: { id: "unknown" },
+        actor: { id: auth.userId },
         resource: { type: "loan", id: loan.id, name: loan.name },
       });
 
@@ -313,11 +338,11 @@ const loanRoutes = new Elysia({ prefix: "/api/loans" })
   )
   .get(
     "/:id/schedule",
-    async ({ params, set }) => {
+    async ({ params, set, request }) => {
       const { id } = params;
 
       const [loan] = await dbPool
-        .select({ id: loanTable.id })
+        .select({ id: loanTable.id, bookId: loanTable.bookId })
         .from(loanTable)
         .where(eq(loanTable.id, id));
 
@@ -325,6 +350,11 @@ const loanRoutes = new Elysia({ prefix: "/api/loans" })
         set.status = 404;
         return { error: "Loan not found" };
       }
+
+      // Addressed by loan id, not a `bookId` field, so the global middleware
+      // does not guard it: require viewer on the loan's own book
+      const auth = await authorizeBook(request, loan.bookId, "viewer", set);
+      if (!auth) return { error: "Forbidden" };
 
       const schedule = await dbPool
         .select()
@@ -353,20 +383,30 @@ const loanRoutes = new Elysia({ prefix: "/api/loans" })
         return { error: "Loan not found" };
       }
 
+      // Addressed by loan id and posts journal entries: gate on book access
+      // before revealing anything about the loan
+      const auth = await authorizeBook(request, loan.bookId, "editor", set);
+      if (!auth) return { error: "Forbidden" };
+
       if (loan.status === "paid_off") {
         set.status = 409;
         return { error: "Loan is already paid off" };
       }
-
-      // Addressed by loan id and posts journal entries: gate on book access
-      const auth = await authorizeBook(request, loan.bookId, "editor", set);
-      if (!auth) return { error: "Forbidden" };
 
       const currentBalance = await getCurrentBalance(loan);
       const payoffAmount = Number(body.payoffAmount);
       if (Number.isNaN(payoffAmount) || payoffAmount <= 0) {
         set.status = 400;
         return { error: "payoffAmount must be a positive number" };
+      }
+
+      // The payoff posts to this account, so it must be in the loan's book
+      const foreign = await findForeignBookRef(loan.bookId, {
+        account: [body.payoffAccountId],
+      });
+      if (foreign) {
+        set.status = 400;
+        return { error: `${foreign} not found in this book` };
       }
 
       // Posting the payoff writes to the ledger, so refuse a closed period

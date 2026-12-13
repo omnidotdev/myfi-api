@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 
 import {
   accountTable,
+  billLineTable,
   billTable,
   bookTable,
   journalEntryTable,
@@ -250,5 +251,104 @@ describe("postBill", () => {
     await expect(postBill(draft.billId, other.bookId)).rejects.toThrow(
       /not found/,
     );
+  });
+
+  // Drafts written before draft creation checked references can still point
+  // at another book's rows, so posting re-checks them instead of trusting the
+  // stored line
+  describe("stale cross-book drafts", () => {
+    const insertDraft = async (
+      bookId: string,
+      vendorId: string,
+      expenseAccountId: string,
+      taxJurisdictionId: string | null,
+    ) => {
+      const [bill] = await harness.db
+        .insert(billTable)
+        .values({
+          bookId,
+          vendorId,
+          number: `S-${crypto.randomUUID().slice(0, 8)}`,
+          status: "draft",
+          billDate: "2026-09-01",
+          dueDate: "2026-10-01",
+          subtotal: "100.0000",
+          taxAmount: "0.0000",
+          total: "100.0000",
+        })
+        .returning();
+      await harness.db.insert(billLineTable).values({
+        billId: bill!.id,
+        description: "Supplies",
+        quantity: "1.0000",
+        unitPrice: "100.0000",
+        amount: "100.0000",
+        expenseAccountId,
+        taxJurisdictionId,
+        sortOrder: 0,
+      });
+      return bill!.id;
+    };
+
+    const expectUnposted = async (billId: string) => {
+      const entries = await harness.db
+        .select()
+        .from(journalEntryTable)
+        .where(eq(journalEntryTable.sourceReferenceId, billId));
+      expect(entries).toHaveLength(0);
+      const [bill] = await harness.db
+        .select()
+        .from(billTable)
+        .where(eq(billTable.id, billId));
+      expect(bill?.status).toBe("draft");
+    };
+
+    test("refuses a line that debits another book's expense account", async () => {
+      const own = await seedBook("org_bill_stale_acct", { withAp: true });
+      const other = await seedBook("org_bill_stale_acct_other");
+      const billId = await insertDraft(
+        own.bookId,
+        own.vendorId,
+        other.supplies.id,
+        null,
+      );
+
+      await expect(postBill(billId, own.bookId)).rejects.toThrow(
+        "Account not found in this book",
+      );
+      await expectUnposted(billId);
+    });
+
+    test("refuses a line taxed by another book's jurisdiction", async () => {
+      const own = await seedBook("org_bill_stale_tax", { withAp: true });
+      const other = await seedBook("org_bill_stale_tax_other");
+      const billId = await insertDraft(
+        own.bookId,
+        own.vendorId,
+        own.supplies.id,
+        other.jurId,
+      );
+
+      await expect(postBill(billId, own.bookId)).rejects.toThrow(
+        "Tax jurisdiction not found in this book",
+      );
+      await expectUnposted(billId);
+    });
+
+    test("refuses a bill whose vendor is in another book", async () => {
+      const own = await seedBook("org_bill_stale_vendor", { withAp: true });
+      const other = await seedBook("org_bill_stale_vendor_other");
+      const billId = await insertDraft(
+        own.bookId,
+        other.vendorId,
+        own.supplies.id,
+        null,
+      );
+
+      await expect(postBill(billId, own.bookId)).rejects.toThrow(
+        "Vendor not found in this book",
+      );
+      await expectUnposted(billId);
+    });
   });
 });

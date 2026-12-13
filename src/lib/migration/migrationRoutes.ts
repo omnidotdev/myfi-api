@@ -1,5 +1,6 @@
 import { Elysia, t } from "elysia";
 
+import { findForeignBookRef } from "lib/books/bookReferences";
 import {
   createAccountsForUnmatched,
   inferAccountType,
@@ -124,8 +125,26 @@ const migrationRoutes = new Elysia({ prefix: "/api/migration" })
           set.status = 400;
           return { error: "Invalid account mappings" };
         }
+        if (
+          typeof manual !== "object" ||
+          manual === null ||
+          Array.isArray(manual)
+        ) {
+          set.status = 400;
+          return { error: "Invalid account mappings" };
+        }
       } else if (mappings) {
         manual = mappings;
+      }
+
+      // The opening-balance entry posts to every mapped account, so each must
+      // be the book's own. Checked before any account is created or written
+      const foreign = await findForeignBookRef(bookId, {
+        account: Object.values(manual),
+      });
+      if (foreign) {
+        set.status = 400;
+        return { error: `${foreign} not found in this book` };
       }
 
       const lines: OpeningBalanceLine[] = [...mapped];

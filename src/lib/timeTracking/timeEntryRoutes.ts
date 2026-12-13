@@ -1,6 +1,7 @@
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { Elysia, t } from "elysia";
 
+import { findForeignBookRef } from "lib/books/bookReferences";
 import { dbPool } from "lib/db/db";
 import { timeEntryTable } from "lib/db/schema";
 import { authorizeBook } from "lib/middleware/bookAccess.middleware";
@@ -37,6 +38,15 @@ const timeEntryRoutes = new Elysia({ prefix: "/api/time-entries" })
       if (!ISO_DATE.test(body.date)) {
         set.status = 400;
         return { error: "date must be a YYYY-MM-DD date" };
+      }
+      // The service item is an inventory item (service type) row
+      const foreign = await findForeignBookRef(body.bookId, {
+        customer: [body.customerId],
+        inventoryItem: [body.serviceItemId],
+      });
+      if (foreign) {
+        set.status = 400;
+        return { error: `${foreign} not found in this book` };
       }
       const [entry] = await dbPool
         .insert(timeEntryTable)
@@ -83,6 +93,14 @@ const timeEntryRoutes = new Elysia({ prefix: "/api/time-entries" })
       if (existing.invoiceId) {
         set.status = 400;
         return { error: "A billed time entry cannot be edited" };
+      }
+      // A null customerId clears the link, so only a set one is checked
+      const foreign = await findForeignBookRef(existing.bookId, {
+        customer: [body.customerId],
+      });
+      if (foreign) {
+        set.status = 400;
+        return { error: `${foreign} not found in this book` };
       }
 
       const updates: Record<string, unknown> = {
@@ -156,7 +174,11 @@ const timeEntryRoutes = new Elysia({ prefix: "/api/time-entries" })
         });
       } catch (err) {
         const message = err instanceof Error ? err.message : "Billing failed";
-        if (/at least one|not available to bill/i.test(message)) {
+        if (
+          /at least one|not available to bill|not found in this book/i.test(
+            message,
+          )
+        ) {
           set.status = 400;
           return { error: message };
         }

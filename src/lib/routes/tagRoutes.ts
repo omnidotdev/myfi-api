@@ -260,7 +260,10 @@ const tagRoutes = new Elysia({ prefix: "/api/tags" })
       const [lines, tags] = await Promise.all([
         journalLineIds.length
           ? dbPool
-              .select({ bookId: journalEntryTable.bookId })
+              .select({
+                id: journalLineTable.id,
+                bookId: journalEntryTable.bookId,
+              })
               .from(journalLineTable)
               .innerJoin(
                 journalEntryTable,
@@ -270,7 +273,7 @@ const tagRoutes = new Elysia({ prefix: "/api/tags" })
           : Promise.resolve([]),
         tagIds.length
           ? dbPool
-              .select({ bookId: tagGroupTable.bookId })
+              .select({ id: tagTable.id, bookId: tagGroupTable.bookId })
               .from(tagTable)
               .innerJoin(
                 tagGroupTable,
@@ -288,6 +291,23 @@ const tagRoutes = new Elysia({ prefix: "/api/tags" })
       for (const bookId of bookIds) {
         const auth = await authorizeBook(request, bookId, "editor", set);
         if (!auth) return { error: "Forbidden" };
+      }
+
+      // Editing both books is not enough: a tag may only label a journal line
+      // of its own book, or one book's tag would surface in the other's views
+      const lineBooks = new Map(lines.map((line) => [line.id, line.bookId]));
+      const tagBooks = new Map(tags.map((tag) => [tag.id, tag.bookId]));
+
+      for (const pair of body.tags) {
+        const lineBookId = lineBooks.get(pair.journalLineId);
+        if (!lineBookId) {
+          set.status = 400;
+          return { error: "Journal line not found" };
+        }
+        if (tagBooks.get(pair.tagId) !== lineBookId) {
+          set.status = 400;
+          return { error: "Tag not found in this book" };
+        }
       }
 
       const rows = await dbPool

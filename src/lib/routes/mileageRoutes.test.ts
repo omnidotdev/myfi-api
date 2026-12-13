@@ -23,6 +23,15 @@ mock.module("lib/middleware/bookAccess.middleware", () => ({
   authorizeBook: mock(async () => ({ userId: "user-1" })),
 }));
 
+// Every referenced row is in the book here; the same-book checks themselves run
+// against real Postgres in crossBookLinkRefs.integration.test.ts
+import * as bookReferencesModule from "lib/books/bookReferences";
+
+mock.module("lib/books/bookReferences", () => ({
+  ...bookReferencesModule,
+  findForeignBookRef: mock(async () => null),
+}));
+
 const { default: mileageRoutes } = await import("./mileageRoutes");
 
 const app = mileageRoutes;

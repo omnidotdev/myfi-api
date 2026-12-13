@@ -177,8 +177,13 @@ const customFieldRoutes = new Elysia({ prefix: "/api/custom-fields" })
         return { success: true, count };
       } catch (err) {
         const message = err instanceof Error ? err.message : "Save failed";
-        set.status = /belong to this book/i.test(message) ? 400 : 500;
-        return { error: message };
+        if (/belong to this book|not found in this book/i.test(message)) {
+          set.status = 400;
+          return { error: message };
+        }
+        console.error("[custom-fields] saving values failed:", err);
+        set.status = 500;
+        return { error: "Could not save custom fields" };
       }
     },
     {

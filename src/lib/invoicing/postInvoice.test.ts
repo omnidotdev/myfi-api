@@ -6,6 +6,7 @@ import {
   accountTable,
   bookTable,
   customerTable,
+  invoiceLineTable,
   invoiceTable,
   journalEntryTable,
   journalLineTable,
@@ -298,5 +299,135 @@ describe("postInvoice", () => {
       })
       .returning();
     await expect(postInvoice(invoice!.id, bookId)).rejects.toThrow(/no lines/);
+  });
+
+  // A draft stored before references were checked can still point at another
+  // book's rows, so posting must refuse it rather than write into that book
+  describe("cross-book references on a stored draft", () => {
+    const storeDraft = async (
+      bookId: string,
+      customerId: string,
+      number: string,
+      line: {
+        incomeAccountId: string;
+        taxJurisdictionId?: string;
+        secondaryTaxJurisdictionId?: string;
+      },
+    ) => {
+      const [invoice] = await harness.db
+        .insert(invoiceTable)
+        .values({
+          bookId,
+          customerId,
+          number,
+          status: "draft",
+          issueDate: "2026-09-01",
+          dueDate: "2026-10-01",
+        })
+        .returning();
+      await harness.db.insert(invoiceLineTable).values({
+        invoiceId: invoice!.id,
+        description: "Work",
+        quantity: "1.0000",
+        unitPrice: "100.0000",
+        amount: "100.0000",
+        ...line,
+      });
+      return invoice!.id;
+    };
+
+    const expectNothingPosted = async (bookId: string, invoiceId: string) => {
+      const [invoice] = await harness.db
+        .select()
+        .from(invoiceTable)
+        .where(eq(invoiceTable.id, invoiceId));
+      expect(invoice?.status).toBe("draft");
+      expect(invoice?.journalEntryId).toBeNull();
+      const entries = await harness.db
+        .select()
+        .from(journalEntryTable)
+        .where(eq(journalEntryTable.bookId, bookId));
+      expect(entries).toHaveLength(0);
+    };
+
+    test("refuses a line crediting another book's income account", async () => {
+      const own = await seedBook("org_post_xb_acct", { withAr: true });
+      const other = await seedBook("org_post_xb_acct_other", { withAr: true });
+      const invoiceId = await storeDraft(own.bookId, own.customerId, "X-1", {
+        incomeAccountId: other.sales.id,
+      });
+
+      await expect(postInvoice(invoiceId, own.bookId)).rejects.toThrow(
+        "Account on this invoice is not in this book",
+      );
+      await expectNothingPosted(own.bookId, invoiceId);
+    });
+
+    test("refuses another book's tax jurisdiction, primary or secondary", async () => {
+      const own = await seedBook("org_post_xb_tax", { withAr: true });
+      const other = await seedBook("org_post_xb_tax_other", { withAr: true });
+      const primary = await storeDraft(own.bookId, own.customerId, "X-2", {
+        incomeAccountId: own.sales.id,
+        taxJurisdictionId: other.jurId,
+      });
+      const secondary = await storeDraft(own.bookId, own.customerId, "X-3", {
+        incomeAccountId: own.sales.id,
+        taxJurisdictionId: own.jurId,
+        secondaryTaxJurisdictionId: other.jurId,
+      });
+
+      await expect(postInvoice(primary, own.bookId)).rejects.toThrow(
+        "Tax jurisdiction on this invoice is not in this book",
+      );
+      await expect(postInvoice(secondary, own.bookId)).rejects.toThrow(
+        "Tax jurisdiction on this invoice is not in this book",
+      );
+      await expectNothingPosted(own.bookId, primary);
+      await expectNothingPosted(own.bookId, secondary);
+      // The other book's payable account was never credited
+      const otherLines = await harness.db
+        .select()
+        .from(journalLineTable)
+        .where(eq(journalLineTable.accountId, other.payable.id));
+      expect(otherLines).toHaveLength(0);
+    });
+
+    test("refuses a same-book jurisdiction whose payable account is in another book", async () => {
+      const own = await seedBook("org_post_xb_payable", { withAr: true });
+      const other = await seedBook("org_post_xb_payable_other", {
+        withAr: true,
+      });
+      const [jur] = await harness.db
+        .insert(taxJurisdictionTable)
+        .values({
+          bookId: own.bookId,
+          name: "Borrowed",
+          rate: "0.050000",
+          filingFrequency: "annually",
+          taxPayableAccountId: other.payable.id,
+        })
+        .returning();
+      const invoiceId = await storeDraft(own.bookId, own.customerId, "X-4", {
+        incomeAccountId: own.sales.id,
+        taxJurisdictionId: jur!.id,
+      });
+
+      await expect(postInvoice(invoiceId, own.bookId)).rejects.toThrow(
+        "Account on this invoice is not in this book",
+      );
+      await expectNothingPosted(own.bookId, invoiceId);
+    });
+
+    test("still posts a stored draft whose references are all in the book", async () => {
+      const own = await seedBook("org_post_xb_ok", { withAr: true });
+      const invoiceId = await storeDraft(own.bookId, own.customerId, "X-5", {
+        incomeAccountId: own.sales.id,
+        taxJurisdictionId: own.jurId,
+      });
+
+      const result = await postInvoice(invoiceId, own.bookId);
+      expect(result.alreadyPosted).toBe(false);
+      expect(result.total).toBeCloseTo(108.25, 4);
+    });
   });
 });

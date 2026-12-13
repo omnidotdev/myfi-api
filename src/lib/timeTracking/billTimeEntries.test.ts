@@ -151,4 +151,63 @@ describe("billTimeEntries", () => {
       }),
     ).rejects.toThrow(/not available to bill/i);
   });
+
+  // A caller authorized for one book must not be able to bill its time into
+  // another book's revenue account or onto another book's customer
+  describe("cross-book references", () => {
+    const expectUnbilled = async (entryId: string) => {
+      const [entry] = await harness.db
+        .select()
+        .from(timeEntryTable)
+        .where(eq(timeEntryTable.id, entryId));
+      expect(entry?.invoiceId).toBeNull();
+    };
+
+    const invoicesIn = (bookId: string) =>
+      harness.db
+        .select()
+        .from(invoiceTable)
+        .where(eq(invoiceTable.bookId, bookId));
+
+    test("refuses another book's income account", async () => {
+      const own = await seed("org_tt_xb_acct");
+      const other = await seed("org_tt_xb_acct_other");
+      const e = await addEntry(own.bookId, own.customerId, "1", "100");
+
+      await expect(
+        billTimeEntries({
+          bookId: own.bookId,
+          customerId: own.customerId,
+          entryIds: [e.id],
+          number: "T-X1",
+          issueDate: "2026-03-05",
+          dueDate: "2026-04-05",
+          incomeAccountId: other.salesId,
+        }),
+      ).rejects.toThrow("Account not found in this book");
+      await expectUnbilled(e.id);
+      expect(await invoicesIn(own.bookId)).toHaveLength(0);
+    });
+
+    test("refuses entries stored against another book's customer", async () => {
+      const own = await seed("org_tt_xb_cust");
+      const other = await seed("org_tt_xb_cust_other");
+      // An entry logged before customer links were checked
+      const e = await addEntry(own.bookId, other.customerId, "1", "100");
+
+      await expect(
+        billTimeEntries({
+          bookId: own.bookId,
+          customerId: other.customerId,
+          entryIds: [e.id],
+          number: "T-X2",
+          issueDate: "2026-03-05",
+          dueDate: "2026-04-05",
+          incomeAccountId: own.salesId,
+        }),
+      ).rejects.toThrow("Customer not found in this book");
+      await expectUnbilled(e.id);
+      expect(await invoicesIn(own.bookId)).toHaveLength(0);
+    });
+  });
 });

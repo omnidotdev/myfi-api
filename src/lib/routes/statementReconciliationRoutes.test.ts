@@ -29,6 +29,15 @@ mock.module("lib/middleware/bookAccess.middleware", () => ({
   authorizeBook: mock(async () => ({ userId: "user-1" })),
 }));
 
+// Every referenced row is in the book here; the same-book checks themselves run
+// against real Postgres in crossBookLinkRefs.integration.test.ts
+import * as bookReferencesModule from "lib/books/bookReferences";
+
+mock.module("lib/books/bookReferences", () => ({
+  ...bookReferencesModule,
+  findForeignBookRef: mock(async () => null),
+}));
+
 const { default: statementReconciliationRoutes } = await import(
   "./statementReconciliationRoutes"
 );
@@ -198,6 +207,7 @@ describe("PATCH /:id/lines/:lineId", () => {
   test("toggles cleared status", async () => {
     const existing = makeReconciliation();
     setSelectResults([[existing]]);
+    setUpdateReturningData([{ id: "line-1" }]);
 
     const res = await app.handle(
       new Request(
@@ -213,6 +223,25 @@ describe("PATCH /:id/lines/:lineId", () => {
     expect(res.status).toBe(200);
     const json = await res.json();
     expect(json.success).toBe(true);
+  });
+
+  test("returns 404 when the line is not in the reconciliation", async () => {
+    const existing = makeReconciliation();
+    setSelectResults([[existing]]);
+    setUpdateReturningData([]);
+
+    const res = await app.handle(
+      new Request(
+        "http://localhost/api/statement-reconciliations/recon-1/lines/line-9",
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ cleared: true }),
+        },
+      ),
+    );
+
+    expect(res.status).toBe(404);
   });
 
   test("rejects toggle on completed reconciliation", async () => {

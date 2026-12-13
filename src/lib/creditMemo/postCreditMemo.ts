@@ -1,6 +1,7 @@
 import { and, asc, eq, inArray } from "drizzle-orm";
 
 import { isPeriodLocked } from "lib/accounting/periodLock";
+import { findForeignBookRef } from "lib/books/bookReferences";
 import { dbPool } from "lib/db/db";
 import {
   accountTable,
@@ -78,6 +79,9 @@ export const postCreditMemo = async (
     throw new Error("Cannot post a credit memo into a closed period");
   }
 
+  // Lines joined to their tax jurisdiction for the rate and payable account.
+  // The join only matches the memo's own book, so a jurisdiction from another
+  // book never supplies a rate here
   const lineRows = await dbPool
     .select({
       quantity: creditMemoLineTable.quantity,
@@ -92,7 +96,10 @@ export const postCreditMemo = async (
     .from(creditMemoLineTable)
     .leftJoin(
       taxJurisdictionTable,
-      eq(creditMemoLineTable.taxJurisdictionId, taxJurisdictionTable.id),
+      and(
+        eq(creditMemoLineTable.taxJurisdictionId, taxJurisdictionTable.id),
+        eq(taxJurisdictionTable.bookId, memo.bookId),
+      ),
     )
     .where(eq(creditMemoLineTable.creditMemoId, creditMemoId));
 
@@ -203,6 +210,23 @@ export const postCreditMemo = async (
     credit: posting.debit,
     taxJurisdictionId: posting.taxJurisdictionId,
   }));
+
+  // A draft stored before its references were checked can still name another
+  // book's jurisdiction or account, so re-check everything the entry would
+  // touch and refuse rather than post across books
+  const foreign = await findForeignBookRef(memo.bookId, {
+    taxJurisdiction: lineRows.map((row) => row.taxJurisdictionId),
+    account: [
+      ...postings.map((posting) => posting.accountId),
+      ...restockPlan.flatMap((plan) => [
+        plan.cogsAccountId,
+        plan.assetAccountId,
+      ]),
+    ],
+  });
+  if (foreign) {
+    throw new Error(`${foreign} on this credit memo is not in this book`);
+  }
 
   return dbPool.transaction(async (tx) => {
     const [entryRow] = await tx

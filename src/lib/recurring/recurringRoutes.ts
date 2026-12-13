@@ -2,6 +2,7 @@ import { desc, eq } from "drizzle-orm";
 import { Elysia, t } from "elysia";
 
 import { emitAudit } from "lib/audit";
+import { findForeignBookRef } from "lib/books/bookReferences";
 import { dbPool } from "lib/db/db";
 import { recurringTransactionTable } from "lib/db/schema";
 import { authorizeBook } from "lib/middleware/bookAccess.middleware";
@@ -40,6 +41,15 @@ const recurringRoutes = new Elysia({ prefix: "/api/recurring-transactions" })
       if (!ISO_DATE.test(body.nextExpectedDate)) {
         set.status = 400;
         return { error: "nextExpectedDate must be a YYYY-MM-DD date" };
+      }
+      // The template posts to these accounts on every run, so both must be
+      // the book's own
+      const foreign = await findForeignBookRef(body.bookId, {
+        account: [body.accountId, body.counterAccountId],
+      });
+      if (foreign) {
+        set.status = 400;
+        return { error: `${foreign} not found in this book` };
       }
       const [created] = await dbPool
         .insert(recurringTransactionTable)
@@ -88,6 +98,13 @@ const recurringRoutes = new Elysia({ prefix: "/api/recurring-transactions" })
       if (!existing || existing.bookId !== body.bookId) {
         set.status = 404;
         return { error: "Recurring transaction not found" };
+      }
+      const foreign = await findForeignBookRef(existing.bookId, {
+        account: [body.counterAccountId],
+      });
+      if (foreign) {
+        set.status = 400;
+        return { error: `${foreign} not found in this book` };
       }
       const updates: Record<string, unknown> = {
         updatedAt: new Date().toISOString(),

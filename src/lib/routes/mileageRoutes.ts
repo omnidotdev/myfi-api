@@ -1,6 +1,7 @@
 import { and, desc, eq, like, sql } from "drizzle-orm";
 import { Elysia, t } from "elysia";
 
+import { findForeignBookRef } from "lib/books/bookReferences";
 import { dbPool } from "lib/db/db";
 import { mileageLogTable, vehicleTable } from "lib/db/schema";
 import { authorizeBook } from "lib/middleware/bookAccess.middleware";
@@ -58,6 +59,14 @@ const mileageRoutes = new Elysia({ prefix: "/api/mileage" })
   .post(
     "/",
     async ({ body, set }) => {
+      const foreign = await findForeignBookRef(body.bookId, {
+        vehicle: [body.vehicleId],
+      });
+      if (foreign) {
+        set.status = 400;
+        return { error: `${foreign} not found in this book` };
+      }
+
       let distance = Number(body.distance);
 
       if (body.isRoundTrip) {

@@ -16,9 +16,11 @@ import { voidInvoice } from "./voidInvoice";
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 // Business-rule failures safe to surface to the user; anything else is treated
-// as an unexpected error and returned generically (never leak internals)
+// as an unexpected error and returned generically (never leak internals). "not
+// in this book" is a draft referencing another book's rows, a 400 rather than
+// a 404 since the invoice itself was found
 const isClientError = (message: string): boolean =>
-  /not found|no lines|at least one line|Accounts Receivable|balance|positive|posted, unpaid|payments|Deposit account/i.test(
+  /not found|not in this book|no lines|at least one line|Accounts Receivable|balance|positive|posted, unpaid|payments|Deposit account/i.test(
     message,
   );
 

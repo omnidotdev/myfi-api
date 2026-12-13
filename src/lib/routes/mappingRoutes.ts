@@ -1,6 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { Elysia, t } from "elysia";
 
+import { findForeignBookRef } from "lib/books/bookReferences";
 import { dbPool } from "lib/db/db";
 import { accountMappingTable } from "lib/db/schema";
 import { seedDefaultMantleMappings } from "lib/mantle/defaultMappings";
@@ -26,6 +27,15 @@ const mappingRoutes = new Elysia({ prefix: "/api/account-mappings" })
     "/",
     async ({ body, set }) => {
       const { bookId, eventType, debitAccountId, creditAccountId } = body;
+
+      // Mapped events post to these accounts, so both must be the book's own
+      const foreign = await findForeignBookRef(bookId, {
+        account: [debitAccountId, creditAccountId],
+      });
+      if (foreign) {
+        set.status = 400;
+        return { error: `${foreign} not found in this book` };
+      }
 
       // Upsert: check for existing mapping with same bookId+eventType
       const [existing] = await dbPool

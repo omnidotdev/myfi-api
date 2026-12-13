@@ -16,7 +16,9 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 // Business-rule failures safe to surface to the user; anything else is treated
 // as an unexpected error and returned generically (never leak internals)
 const isClientError = (message: string): boolean =>
-  /Invalid frequency|YYYY-MM-DD|at least one line/i.test(message);
+  /Invalid frequency|YYYY-MM-DD|at least one line|not found in this book/i.test(
+    message,
+  );
 
 const lineSchema = t.Object({
   description: t.String(),

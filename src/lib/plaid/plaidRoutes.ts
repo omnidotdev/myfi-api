@@ -5,7 +5,10 @@ import { CountryCode, Products } from "plaid";
 import { dbPool } from "lib/db/db";
 import { connectedAccountTable } from "lib/db/schema";
 import { encryptToken } from "lib/encryption/tokenEncryption";
-import { authorizeBook } from "lib/middleware/bookAccess.middleware";
+import {
+  authorizeBook,
+  resolveCallerId,
+} from "lib/middleware/bookAccess.middleware";
 import { rateLimit } from "lib/middleware/rateLimit";
 import plaidClient from "./plaidClient";
 import syncTransactions from "./syncTransactions";
@@ -23,8 +26,14 @@ const syncRateLimit = rateLimit({
 const plaidRoutes = new Elysia({ prefix: "/api/plaid" })
   .post(
     "/create-link-token",
-    async ({ body }) => {
-      const { userId } = body;
+    async ({ request, set }) => {
+      // Plaid ties the link to this id, so it is the caller, never a request
+      // field
+      const userId = await resolveCallerId(request);
+      if (!userId) {
+        set.status = 401;
+        return { error: "Unauthorized" };
+      }
 
       const response = await plaidClient.linkTokenCreate({
         user: { client_user_id: userId },
@@ -38,7 +47,6 @@ const plaidRoutes = new Elysia({ prefix: "/api/plaid" })
     },
     {
       body: t.Object({
-        userId: t.String(),
         bookId: t.String(),
       }),
     },

@@ -3,6 +3,7 @@ import { Elysia, t } from "elysia";
 
 import { isPeriodLocked } from "lib/accounting/periodLock";
 import { emitAudit } from "lib/audit";
+import { findForeignBookRef } from "lib/books/bookReferences";
 import { dbPool } from "lib/db/db";
 import {
   accountTable,
@@ -85,6 +86,14 @@ const journalRoutes = new Elysia({ prefix: "/api/journal-entries" })
         return {
           error: err instanceof Error ? err.message : "Invalid journal entry",
         };
+      }
+
+      const foreign = await findForeignBookRef(bookId, {
+        account: lines.map((line) => line.accountId),
+      });
+      if (foreign) {
+        set.status = 400;
+        return { error: `${foreign} not found in this book` };
       }
 
       if (await isPeriodLocked(bookId, date)) {
@@ -195,6 +204,14 @@ const journalRoutes = new Elysia({ prefix: "/api/journal-entries" })
             error: err instanceof Error ? err.message : "Invalid journal entry",
           };
         }
+
+        const foreign = await findForeignBookRef(entry.bookId, {
+          account: entry.lines.map((line) => line.accountId),
+        });
+        if (foreign) {
+          set.status = 400;
+          return { error: `${foreign} not found in this book` };
+        }
       }
 
       // Create all entries in a single transaction
@@ -295,6 +312,15 @@ const journalRoutes = new Elysia({ prefix: "/api/journal-entries" })
             error: err instanceof Error ? err.message : "Invalid journal entry",
           };
         }
+      }
+
+      const foreign = await findForeignBookRef(existing.bookId, {
+        account: body.lines?.map((line) => line.accountId) ?? [],
+        vendor: [body.vendorId],
+      });
+      if (foreign) {
+        set.status = 400;
+        return { error: `${foreign} not found in this book` };
       }
 
       // Reject if EITHER the entry's current period or the target period is

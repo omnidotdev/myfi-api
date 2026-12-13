@@ -5,6 +5,7 @@ import { revalueForeignBalances } from "lib/accounting/revalueForeignBalances";
 import { emitAudit } from "lib/audit";
 import { dbPool } from "lib/db/db";
 import { accountingPeriodTable, reconciliationQueueTable } from "lib/db/schema";
+import { resolveCallerId } from "lib/middleware/bookAccess.middleware";
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -27,8 +28,16 @@ const periodRoutes = new Elysia({ prefix: "/api/periods" })
   })
   .post(
     "/close",
-    async ({ body, set }) => {
+    async ({ body, set, request }) => {
       const { bookId, year, month } = body;
+
+      // The closer is the caller, never a request field, so the audit trail
+      // cannot be attributed to someone else
+      const closedBy = await resolveCallerId(request);
+      if (!closedBy) {
+        set.status = 401;
+        return { error: "Unauthorized" };
+      }
 
       // Check for pending review items in the reconciliation queue
       const pendingItems = await dbPool
@@ -64,7 +73,6 @@ const periodRoutes = new Elysia({ prefix: "/api/periods" })
         );
 
       const now = new Date().toISOString();
-      const closedBy = body.closedBy ?? "manual";
 
       const [period] = existing
         ? await dbPool
@@ -93,12 +101,12 @@ const periodRoutes = new Elysia({ prefix: "/api/periods" })
       emitAudit({
         type: "myfi.period.closed",
         organizationId: body.bookId,
-        actor: { id: body.closedBy ?? "unknown" },
+        actor: { id: closedBy },
         resource: { type: "accounting_period", id: period.id },
         data: {
           year: body.year,
           month: body.month,
-          closedBy: body.closedBy ?? "manual",
+          closedBy,
         },
       });
 
@@ -109,7 +117,6 @@ const periodRoutes = new Elysia({ prefix: "/api/periods" })
         bookId: t.String(),
         year: t.Number(),
         month: t.Number(),
-        closedBy: t.Optional(t.String()),
       }),
     },
   )
