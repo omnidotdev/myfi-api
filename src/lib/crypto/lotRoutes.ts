@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { Elysia, t } from "elysia";
 
+import { findForeignBookRef } from "lib/books/bookReferences";
 import { dbPool } from "lib/db/db";
 import { cryptoAssetTable } from "lib/db/schema";
 import { authorizeBook } from "lib/middleware/bookAccess.middleware";
@@ -38,6 +39,15 @@ const lotRoutes = new Elysia({ prefix: "/api/crypto/lots" })
       }
       const auth = await authorizeBook(request, bookId, "editor", set);
       if (!auth) return { error: "Forbidden" };
+
+      // The lot's source entry must be in the asset's own book
+      const foreign = await findForeignBookRef(bookId, {
+        journalEntry: [body.journalEntryId],
+      });
+      if (foreign) {
+        set.status = 400;
+        return { error: `${foreign} not found in this book` };
+      }
 
       try {
         const lot = await acquireLot(body);

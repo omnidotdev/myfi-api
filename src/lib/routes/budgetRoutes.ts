@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { Elysia, t } from "elysia";
 
+import { findForeignBookRef } from "lib/books/bookReferences";
 import { dbPool } from "lib/db/db";
 import { budgetTable } from "lib/db/schema";
 import { authorizeBook } from "lib/middleware/bookAccess.middleware";
@@ -25,6 +26,14 @@ const budgetRoutes = new Elysia({ prefix: "/api/budgets" })
   .post(
     "/",
     async ({ body, set }) => {
+      const foreign = await findForeignBookRef(body.bookId, {
+        account: [body.accountId],
+      });
+      if (foreign) {
+        set.status = 400;
+        return { error: `${foreign} not found in this book` };
+      }
+
       const [budget] = await dbPool
         .insert(budgetTable)
         .values({
@@ -75,6 +84,14 @@ const budgetRoutes = new Elysia({ prefix: "/api/budgets" })
       // does not guard it: require editor on the budget's own book
       const auth = await authorizeBook(request, existing.bookId, "editor", set);
       if (!auth) return { error: "Forbidden" };
+
+      const foreign = await findForeignBookRef(existing.bookId, {
+        account: [body.accountId],
+      });
+      if (foreign) {
+        set.status = 400;
+        return { error: `${foreign} not found in this book` };
+      }
 
       const [budget] = await dbPool
         .update(budgetTable)

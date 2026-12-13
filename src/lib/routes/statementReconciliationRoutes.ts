@@ -2,6 +2,7 @@ import { and, desc, eq, inArray, lte } from "drizzle-orm";
 import { Elysia, t } from "elysia";
 
 import { emitAudit } from "lib/audit";
+import { findForeignBookRef } from "lib/books/bookReferences";
 import { dbPool } from "lib/db/db";
 import {
   journalEntryTable,
@@ -88,8 +89,16 @@ const statementReconciliationRoutes = new Elysia({
   // Start new reconciliation
   .post(
     "/",
-    async ({ body }) => {
+    async ({ body, set }) => {
       const { bookId, accountId, statementDate, statementBalance } = body;
+
+      const foreign = await findForeignBookRef(bookId, {
+        account: [accountId],
+      });
+      if (foreign) {
+        set.status = 400;
+        return { error: `${foreign} not found in this book` };
+      }
 
       // Look up previous completed reconciliation for beginning balance
       const [previous] = await dbPool

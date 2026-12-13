@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { Elysia, t } from "elysia";
 
 import { emitAudit } from "lib/audit";
+import { findForeignBookRef } from "lib/books/bookReferences";
 import { dbPool } from "lib/db/db";
 import { connectedAccountTable } from "lib/db/schema";
 import { authorizeBook } from "lib/middleware/bookAccess.middleware";
@@ -62,6 +63,16 @@ const connectionRoutes = new Elysia({ prefix: "/api/connections" })
       // middleware does not guard it: require editor on the connection's book
       const auth = await authorizeBook(request, existing.bookId, "editor", set);
       if (!auth) return { error: "Forbidden" };
+
+      // The linked ledger account must be in the connection's own book, or a
+      // sync would post another book's account (and surface its name here)
+      const foreign = await findForeignBookRef(existing.bookId, {
+        account: [body.accountId],
+      });
+      if (foreign) {
+        set.status = 400;
+        return { error: `${foreign} not found in this book` };
+      }
 
       const [connection] = await dbPool
         .update(connectedAccountTable)

@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { Elysia, t } from "elysia";
 
+import { findForeignBookRef } from "lib/books/bookReferences";
 import { dbPool } from "lib/db/db";
 import { savingsGoalTable } from "lib/db/schema";
 import { authorizeBook } from "lib/middleware/bookAccess.middleware";
@@ -25,6 +26,14 @@ const savingsRoutes = new Elysia({ prefix: "/api/savings-goals" })
   .post(
     "/",
     async ({ body, set }) => {
+      const foreign = await findForeignBookRef(body.bookId, {
+        account: [body.accountId],
+      });
+      if (foreign) {
+        set.status = 400;
+        return { error: `${foreign} not found in this book` };
+      }
+
       const [goal] = await dbPool
         .insert(savingsGoalTable)
         .values({

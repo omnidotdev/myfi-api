@@ -3,6 +3,7 @@ import { Elysia, t } from "elysia";
 
 import { transferFunds } from "lib/accounting/transferFunds";
 import { emitAudit } from "lib/audit";
+import { findForeignBookRef } from "lib/books/bookReferences";
 import { dbPool } from "lib/db/db";
 import { accountTable } from "lib/db/schema";
 import { authorizeBook } from "lib/middleware/bookAccess.middleware";
@@ -39,6 +40,14 @@ const accountRoutes = new Elysia({ prefix: "/api/accounts" })
   .post(
     "/",
     async ({ body, set }) => {
+      const foreign = await findForeignBookRef(body.bookId, {
+        account: [body.parentId],
+      });
+      if (foreign) {
+        set.status = 400;
+        return { error: `${foreign} not found in this book` };
+      }
+
       const [account] = await dbPool
         .insert(accountTable)
         .values({
@@ -103,6 +112,14 @@ const accountRoutes = new Elysia({ prefix: "/api/accounts" })
       // middleware does not guard it: require editor on the account's own book
       const auth = await authorizeBook(request, existing.bookId, "editor", set);
       if (!auth) return { error: "Forbidden" };
+
+      const foreign = await findForeignBookRef(existing.bookId, {
+        account: [body.parentId],
+      });
+      if (foreign) {
+        set.status = 400;
+        return { error: `${foreign} not found in this book` };
+      }
 
       const [account] = await dbPool
         .update(accountTable)
