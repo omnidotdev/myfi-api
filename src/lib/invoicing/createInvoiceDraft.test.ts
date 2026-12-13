@@ -8,6 +8,7 @@ import {
   customerTable,
   invoiceLineTable,
   invoiceTable,
+  taxJurisdictionTable,
 } from "lib/db/schema";
 import { createTestDb } from "lib/test/realDb";
 
@@ -143,5 +144,108 @@ describe("createInvoiceDraft", () => {
       .from(invoiceTable)
       .where(eq(invoiceTable.bookId, bookId));
     expect(invoices).toHaveLength(0);
+  });
+
+  // A caller authorized for one book must not be able to point an invoice at
+  // another book's customer, income account or tax jurisdiction
+  describe("cross-book references", () => {
+    const seedJurisdiction = async (bookId: string) => {
+      const payable = await seedAccount(
+        bookId,
+        "Sales Tax Payable",
+        "liability",
+        "other_liability",
+      );
+      const [jurisdiction] = await harness.db
+        .insert(taxJurisdictionTable)
+        .values({
+          bookId,
+          name: "State",
+          rate: "0.080000",
+          filingFrequency: "monthly",
+          taxPayableAccountId: payable.id,
+        })
+        .returning();
+      return jurisdiction!.id;
+    };
+
+    const draft = (
+      bookId: string,
+      customerId: string,
+      incomeAccountId: string,
+      taxJurisdictionId?: string,
+      secondaryTaxJurisdictionId?: string,
+    ) =>
+      createInvoiceDraft({
+        bookId,
+        customerId,
+        number: "X-1",
+        issueDate: "2026-09-01",
+        dueDate: "2026-10-01",
+        lines: [
+          {
+            description: "Work",
+            quantity: 1,
+            unitPrice: 10,
+            incomeAccountId,
+            taxJurisdictionId,
+            secondaryTaxJurisdictionId,
+          },
+        ],
+      });
+
+    const invoicesIn = (bookId: string) =>
+      harness.db
+        .select()
+        .from(invoiceTable)
+        .where(eq(invoiceTable.bookId, bookId));
+
+    test("refuses another book's customer", async () => {
+      const own = await seedBook("org_xb_cust_own");
+      const other = await seedBook("org_xb_cust_other");
+
+      await expect(
+        draft(own.bookId, other.customerId, own.sales.id),
+      ).rejects.toThrow("Customer not found in this book");
+      expect(await invoicesIn(own.bookId)).toHaveLength(0);
+    });
+
+    test("refuses another book's income account", async () => {
+      const own = await seedBook("org_xb_acct_own");
+      const other = await seedBook("org_xb_acct_other");
+
+      await expect(
+        draft(own.bookId, own.customerId, other.sales.id),
+      ).rejects.toThrow("Account not found in this book");
+      expect(await invoicesIn(own.bookId)).toHaveLength(0);
+    });
+
+    test("refuses another book's tax jurisdiction, primary or secondary", async () => {
+      const own = await seedBook("org_xb_tax_own");
+      const other = await seedBook("org_xb_tax_other");
+      const ownTax = await seedJurisdiction(own.bookId);
+      const otherTax = await seedJurisdiction(other.bookId);
+
+      await expect(
+        draft(own.bookId, own.customerId, own.sales.id, otherTax),
+      ).rejects.toThrow("Tax jurisdiction not found in this book");
+      await expect(
+        draft(own.bookId, own.customerId, own.sales.id, ownTax, otherTax),
+      ).rejects.toThrow("Tax jurisdiction not found in this book");
+      expect(await invoicesIn(own.bookId)).toHaveLength(0);
+    });
+
+    test("accepts references from the invoice's own book", async () => {
+      const own = await seedBook("org_xb_ok");
+      const ownTax = await seedJurisdiction(own.bookId);
+
+      const result = await draft(
+        own.bookId,
+        own.customerId,
+        own.sales.id,
+        ownTax,
+      );
+      expect(result.lineCount).toBe(1);
+    });
   });
 });

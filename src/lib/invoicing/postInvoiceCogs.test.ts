@@ -8,6 +8,7 @@ import {
   customerTable,
   inventoryItemTable,
   inventoryTransactionTable,
+  invoiceLineTable,
   invoiceTable,
   journalLineTable,
 } from "lib/db/schema";
@@ -227,7 +228,7 @@ describe("postInvoice auto-COGS", () => {
       { averageCost: "3", quantityOnHand: "10" },
     );
 
-    const draft = await createInvoiceDraft({
+    const draftInput = {
       bookId,
       customerId,
       number: "1002",
@@ -242,7 +243,22 @@ describe("postInvoice auto-COGS", () => {
           inventoryItemId: foreignItem.id,
         },
       ],
+    };
+
+    // Draft creation refuses the foreign item outright
+    await expect(createInvoiceDraft(draftInput)).rejects.toThrow(
+      "Inventory item not found in this book",
+    );
+
+    // A draft stored before that check still cannot post against it
+    const draft = await createInvoiceDraft({
+      ...draftInput,
+      lines: [{ ...draftInput.lines[0]!, inventoryItemId: undefined }],
     });
+    await harness.db
+      .update(invoiceLineTable)
+      .set({ inventoryItemId: foreignItem.id })
+      .where(eq(invoiceLineTable.invoiceId, draft.invoiceId));
 
     await expect(postInvoice(draft.invoiceId, bookId)).rejects.toThrow(
       /not in this book/,

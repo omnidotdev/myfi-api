@@ -1,3 +1,4 @@
+import { assertBookRefs } from "lib/books/bookReferences";
 import { dbPool } from "lib/db/db";
 import { invoiceLineTable, invoiceTable } from "lib/db/schema";
 import {
@@ -70,6 +71,17 @@ export const createInvoiceDraft = async (
   if (lines.length === 0) {
     throw new Error("An invoice needs at least one line");
   }
+
+  // Every referenced row must belong to the invoice's own book
+  await assertBookRefs(bookId, {
+    customer: [customerId],
+    account: lines.map((line) => line.incomeAccountId),
+    taxJurisdiction: lines.flatMap((line) => [
+      line.taxJurisdictionId,
+      line.secondaryTaxJurisdictionId,
+    ]),
+    inventoryItem: lines.map((line) => line.inventoryItemId),
+  });
 
   const priced = lines.map((line, index) => ({
     ...line,

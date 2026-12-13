@@ -9,6 +9,7 @@ import {
   bookAccessTable,
   bookTable,
   journalEntryTable,
+  journalLineTable,
 } from "lib/db/schema";
 import { createTestDb } from "lib/test/realDb";
 
@@ -28,6 +29,7 @@ let ownBookId: string;
 let victimBookId: string;
 let ownCashId: string;
 let ownSalesId: string;
+let victimCashId: string;
 
 const ATTACKER = "user-attacker";
 const VICTIM = "user-victim";
@@ -105,6 +107,17 @@ describe("book access scope (mounted, real Postgres)", () => {
       .returning();
     ownCashId = cash!.id;
     ownSalesId = sales!.id;
+
+    const [victimCash] = await harness.db
+      .insert(accountTable)
+      .values({
+        bookId: victimBookId,
+        name: "Victim Cash",
+        type: "asset",
+        subType: "cash",
+      })
+      .returning();
+    victimCashId = victimCash!.id;
 
     const { default: authMiddleware } = await import("./auth.middleware");
     const { default: bookAccessMiddleware } = await import(
@@ -199,7 +212,7 @@ describe("book access scope (mounted, real Postgres)", () => {
       .select()
       .from(accountTable)
       .where(eq(accountTable.bookId, victimBookId));
-    expect(accounts).toHaveLength(0);
+    expect(accounts.map((a) => a.name)).not.toContain("Planted");
   });
 
   test("an authorized query bookId cannot import a file into a victim's book via a multipart field", async () => {
@@ -220,6 +233,74 @@ describe("book access scope (mounted, real Postgres)", () => {
 
     expect(res.status).toBe(400);
     expect(await entriesIn(victimBookId)).toHaveLength(0);
+  });
+
+  // Lines live in the caller's own entry, but posting to another book's
+  // account would move that book's balances and leak into its reports
+  describe("journal lines must post to the entry's own book", () => {
+    const linesTo = (accountId: string) => [
+      { accountId: ownCashId, debit: "3.0000" },
+      { accountId, credit: "3.0000" },
+    ];
+
+    const linesOn = async (accountId: string) =>
+      harness.db
+        .select({ id: journalLineTable.id })
+        .from(journalLineTable)
+        .where(eq(journalLineTable.accountId, accountId));
+
+    test("create refuses another book's account", async () => {
+      const res = await call("POST", "/api/journal-entries", {
+        json: {
+          bookId: ownBookId,
+          date: "2026-01-20",
+          lines: linesTo(victimCashId),
+        },
+      });
+
+      expect(res.status).toBe(400);
+      expect(await linesOn(victimCashId)).toHaveLength(0);
+    });
+
+    test("batch refuses another book's account", async () => {
+      const res = await call("POST", "/api/journal-entries/batch", {
+        json: {
+          entries: [
+            {
+              bookId: ownBookId,
+              date: "2026-01-20",
+              lines: linesTo(ownSalesId),
+            },
+            {
+              bookId: ownBookId,
+              date: "2026-01-21",
+              lines: linesTo(victimCashId),
+            },
+          ],
+        },
+      });
+
+      expect(res.status).toBe(400);
+      expect(await linesOn(victimCashId)).toHaveLength(0);
+    });
+
+    test("edit refuses another book's account", async () => {
+      const created = await call("POST", "/api/journal-entries", {
+        json: {
+          bookId: ownBookId,
+          date: "2026-01-22",
+          lines: linesTo(ownSalesId),
+        },
+      });
+      const { entry } = await created.json();
+
+      const res = await call("PATCH", `/api/journal-entries/${entry.id}`, {
+        json: { lines: linesTo(victimCashId) },
+      });
+
+      expect(res.status).toBe(400);
+      expect(await linesOn(victimCashId)).toHaveLength(0);
+    });
   });
 
   test("the victim can still write to their own book", async () => {
