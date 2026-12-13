@@ -170,6 +170,7 @@ describe("book-scoped writes (mounted, real Postgres)", () => {
     );
     const { default: attachmentRoutes } = await import("./attachmentRoutes");
     const { default: documentRoutes } = await import("./documentRoutes");
+    const { default: dashboardRoutes } = await import("./dashboardRoutes");
 
     app = new Elysia()
       .use(authMiddleware)
@@ -179,7 +180,8 @@ describe("book-scoped writes (mounted, real Postgres)", () => {
       .use(periodRoutes)
       .use(reconciliationRoutes)
       .use(attachmentRoutes)
-      .use(documentRoutes);
+      .use(documentRoutes)
+      .use(dashboardRoutes);
   });
 
   afterAll(async () => {
@@ -403,6 +405,52 @@ describe("book-scoped writes (mounted, real Postgres)", () => {
         .from(documentTable)
         .where(eq(documentTable.id, document.id));
       expect(row?.createdBy).toBe(ATTACKER);
+    });
+  });
+
+  // The dashboard is keyed by organizationId alone, so it must only ever list
+  // books the caller has been granted
+  describe("the multi-book dashboard is scoped to the caller's books", () => {
+    test("summary does not list another organization's books", async () => {
+      const res = await call(
+        "GET",
+        "/api/dashboard/summary?organizationId=org_victim",
+      );
+
+      expect(res.status).toBe(200);
+      const json = await res.json();
+      expect(json.books).toHaveLength(0);
+    });
+
+    test("close status does not list another organization's books", async () => {
+      const res = await call(
+        "GET",
+        "/api/dashboard/close-status?organizationId=org_victim",
+      );
+
+      expect(res.status).toBe(200);
+      const json = await res.json();
+      expect(json.statuses).toHaveLength(0);
+    });
+
+    test("the owner still sees their own books", async () => {
+      const summary = await call(
+        "GET",
+        "/api/dashboard/summary?organizationId=org_victim",
+        { token: VICTIM },
+      );
+      const status = await call(
+        "GET",
+        "/api/dashboard/close-status?organizationId=org_victim",
+        { token: VICTIM },
+      );
+
+      expect(
+        (await summary.json()).books.map((b: { id: string }) => b.id),
+      ).toEqual([victim.bookId]);
+      expect(
+        (await status.json()).statuses.map((s: { bookId: string }) => s.bookId),
+      ).toEqual([victim.bookId]);
     });
   });
 });

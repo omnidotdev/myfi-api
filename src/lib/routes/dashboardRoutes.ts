@@ -6,16 +6,36 @@ import { dbPool } from "lib/db/db";
 import {
   accountTable,
   accountingPeriodTable,
+  bookAccessTable,
   bookTable,
   journalEntryTable,
   journalLineTable,
   reconciliationQueueTable,
 } from "lib/db/schema";
+import { resolveCallerId } from "lib/middleware/bookAccess.middleware";
+
+/**
+ * The organization's books the caller has been granted. The dashboard is keyed
+ * by organizationId (which the book guard does not check), so membership comes
+ * from book_access: a caller only ever sees books shared with them
+ */
+const callerBooksInOrg = (organizationId: string, userId: string) =>
+  dbPool
+    .select({ id: bookTable.id, name: bookTable.name, type: bookTable.type })
+    .from(bookTable)
+    .innerJoin(
+      bookAccessTable,
+      and(
+        eq(bookAccessTable.bookId, bookTable.id),
+        eq(bookAccessTable.userId, userId),
+      ),
+    )
+    .where(eq(bookTable.organizationId, organizationId));
 
 // Multi-book dashboard summary routes
 const dashboardRoutes = new Elysia({ prefix: "/api/dashboard" }).get(
   "/summary",
-  async ({ query, set }) => {
+  async ({ query, set, request }) => {
     const { organizationId } = query;
 
     if (!organizationId) {
@@ -23,11 +43,13 @@ const dashboardRoutes = new Elysia({ prefix: "/api/dashboard" }).get(
       return { error: "organizationId is required" };
     }
 
-    // Fetch all books for the organization
-    const books = await dbPool
-      .select({ id: bookTable.id, name: bookTable.name, type: bookTable.type })
-      .from(bookTable)
-      .where(eq(bookTable.organizationId, organizationId));
+    const userId = await resolveCallerId(request);
+    if (!userId) {
+      set.status = 401;
+      return { error: "Unauthorized" };
+    }
+
+    const books = await callerBooksInOrg(organizationId, userId);
 
     if (!books.length) {
       return { books: [], pendingReviewCount: 0, totalNetWorth: "0.0000" };
@@ -91,7 +113,7 @@ const dashboardRoutes = new Elysia({ prefix: "/api/dashboard" }).get(
 );
 
 // Close status for all books in an organization
-dashboardRoutes.get("/close-status", async ({ query, set }) => {
+dashboardRoutes.get("/close-status", async ({ query, set, request }) => {
   const { organizationId } = query;
 
   if (!organizationId) {
@@ -99,10 +121,13 @@ dashboardRoutes.get("/close-status", async ({ query, set }) => {
     return { error: "organizationId is required" };
   }
 
-  const books = await dbPool
-    .select()
-    .from(bookTable)
-    .where(eq(bookTable.organizationId, organizationId));
+  const userId = await resolveCallerId(request);
+  if (!userId) {
+    set.status = 401;
+    return { error: "Unauthorized" };
+  }
+
+  const books = await callerBooksInOrg(organizationId, userId);
 
   // Target the previous month
   const now = new Date();
