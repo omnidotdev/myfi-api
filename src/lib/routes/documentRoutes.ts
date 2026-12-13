@@ -6,6 +6,7 @@ import { Elysia, t } from "elysia";
 import { emitAudit } from "lib/audit";
 import { dbPool } from "lib/db/db";
 import { documentTable, vendorTable } from "lib/db/schema";
+import { resolveCallerId } from "lib/middleware/bookAccess.middleware";
 import {
   deleteObject,
   getObject,
@@ -79,14 +80,20 @@ const documentRoutes = new Elysia({ prefix: "/api/documents" })
   // bucket and recording its metadata in one step
   .post(
     "/",
-    async ({ body, set }) => {
+    async ({ body, set, request }) => {
+      // The uploader is the caller, never a request field
+      const createdBy = await resolveCallerId(request);
+      if (!createdBy) {
+        set.status = 401;
+        return { error: "Unauthorized" };
+      }
+
       if (!isStorageConfigured()) {
         set.status = 503;
         return { error: "Storage not configured" };
       }
 
-      const { file, bookId, category, name, vendorId, year, notes, createdBy } =
-        body;
+      const { file, bookId, category, name, vendorId, year, notes } = body;
 
       if (!ALLOWED_TYPES.includes(file.type)) {
         set.status = 400;
@@ -142,7 +149,7 @@ const documentRoutes = new Elysia({ prefix: "/api/documents" })
           vendorId: vendorId ?? null,
           year: year ? Number.parseInt(year, 10) : null,
           notes: notes ?? null,
-          createdBy: createdBy ?? "unknown",
+          createdBy,
         })
         .returning();
 
@@ -175,7 +182,6 @@ const documentRoutes = new Elysia({ prefix: "/api/documents" })
         vendorId: t.Optional(t.String()),
         year: t.Optional(t.String()),
         notes: t.Optional(t.String()),
-        createdBy: t.Optional(t.String()),
       }),
     },
   )

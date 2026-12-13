@@ -6,7 +6,10 @@ import { Elysia, t } from "elysia";
 import { emitAudit } from "lib/audit";
 import { dbPool } from "lib/db/db";
 import { attachmentTable, journalEntryTable } from "lib/db/schema";
-import { authorizeBook } from "lib/middleware/bookAccess.middleware";
+import {
+  authorizeBook,
+  resolveCallerId,
+} from "lib/middleware/bookAccess.middleware";
 import {
   deleteObject,
   getObject,
@@ -69,13 +72,20 @@ const attachmentRoutes = new Elysia({ prefix: "/api/attachments" })
   // bytes in the private bucket, and records the attachment in one step
   .post(
     "/",
-    async ({ body, set }) => {
+    async ({ body, set, request }) => {
+      // The uploader is the caller, never a request field
+      const createdBy = await resolveCallerId(request);
+      if (!createdBy) {
+        set.status = 401;
+        return { error: "Unauthorized" };
+      }
+
       if (!isStorageConfigured()) {
         set.status = 503;
         return { error: "Storage not configured" };
       }
 
-      const { file, bookId, journalEntryId, createdBy } = body;
+      const { file, bookId, journalEntryId } = body;
 
       if (!ALLOWED_TYPES.includes(file.type)) {
         set.status = 400;
@@ -135,7 +145,7 @@ const attachmentRoutes = new Elysia({ prefix: "/api/attachments" })
           sizeBytes: bytes.byteLength,
           storageKey,
           uploadStatus: "complete",
-          createdBy: createdBy ?? "unknown",
+          createdBy,
         })
         .returning();
 
@@ -163,7 +173,6 @@ const attachmentRoutes = new Elysia({ prefix: "/api/attachments" })
         file: t.File(),
         bookId: t.String(),
         journalEntryId: t.Optional(t.String()),
-        createdBy: t.Optional(t.String()),
       }),
     },
   )

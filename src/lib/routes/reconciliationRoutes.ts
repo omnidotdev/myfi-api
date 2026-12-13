@@ -63,7 +63,9 @@ const reconciliationRoutes = new Elysia({ prefix: "/api/reconciliation" })
       const auth = await authorizeBook(request, existing.bookId, "editor", set);
       if (!auth) return { error: "Forbidden" };
 
-      const { status, reviewedBy, debitAccountId, creditAccountId } = body;
+      const { status, debitAccountId, creditAccountId } = body;
+      // The reviewer is the caller, never a request field
+      const reviewedBy = auth.userId;
       const hasCorrectionAccounts = debitAccountId && creditAccountId;
 
       // If correction accounts are provided, update journal lines and learn
@@ -137,7 +139,7 @@ const reconciliationRoutes = new Elysia({ prefix: "/api/reconciliation" })
         .set({
           status,
           reviewedAt: new Date().toISOString(),
-          reviewedBy: reviewedBy ?? null,
+          reviewedBy,
         })
         .where(eq(reconciliationQueueTable.id, id))
         .returning();
@@ -154,7 +156,7 @@ const reconciliationRoutes = new Elysia({ prefix: "/api/reconciliation" })
       emitAudit({
         type: auditType,
         organizationId: existing.bookId,
-        actor: body.reviewedBy ? { id: body.reviewedBy } : undefined,
+        actor: { id: reviewedBy },
         resource: { type: "reconciliation", id },
         data: {
           journalEntryId: existing.journalEntryId,
@@ -178,7 +180,6 @@ const reconciliationRoutes = new Elysia({ prefix: "/api/reconciliation" })
           t.Literal("adjusted"),
           t.Literal("rejected"),
         ]),
-        reviewedBy: t.Optional(t.String()),
         debitAccountId: t.Optional(t.String()),
         creditAccountId: t.Optional(t.String()),
       }),
