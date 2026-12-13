@@ -7,7 +7,9 @@ import {
   billLineTable,
   billTable,
   bookTable,
+  purchaseOrderLineTable,
   purchaseOrderTable,
+  taxJurisdictionTable,
   vendorTable,
 } from "lib/db/schema";
 import { createTestDb } from "lib/test/realDb";
@@ -26,7 +28,7 @@ let harness: TestDb;
 const acct = (
   bookId: string,
   name: string,
-  type: "expense",
+  type: "expense" | "liability",
   subType: NonNullable<InsertAccount["subType"]>,
 ) =>
   harness.db
@@ -265,5 +267,145 @@ describe("purchase orders", () => {
         dueDate: "2026-04-01",
       }),
     ).rejects.toThrow(/not found/);
+  });
+
+  // A caller authorized for one book must not be able to point a purchase
+  // order at another book's vendor, expense account or tax jurisdiction
+  describe("cross-book references", () => {
+    const seedJurisdiction = async (bookId: string) => {
+      const payable = await acct(bookId, "Tax", "liability", "other_liability");
+      const [jur] = await harness.db
+        .insert(taxJurisdictionTable)
+        .values({
+          bookId,
+          name: "State",
+          rate: "0.080000",
+          filingFrequency: "annually",
+          taxPayableAccountId: payable.id,
+        })
+        .returning();
+      return jur!.id;
+    };
+
+    const draft = (
+      bookId: string,
+      vendorId: string,
+      expenseAccountId: string,
+      taxJurisdictionId?: string,
+    ) =>
+      createPurchaseOrderDraft({
+        bookId,
+        vendorId,
+        number: "PO-X",
+        date: "2026-03-01",
+        lines: [
+          {
+            description: "Supplies",
+            quantity: 1,
+            unitPrice: 10,
+            expenseAccountId,
+            taxJurisdictionId,
+          },
+        ],
+      });
+
+    const ordersIn = (bookId: string) =>
+      harness.db
+        .select()
+        .from(purchaseOrderTable)
+        .where(eq(purchaseOrderTable.bookId, bookId));
+
+    test("refuses another book's vendor", async () => {
+      const own = await seed("org_poxb_vendor_own");
+      const other = await seed("org_poxb_vendor_other");
+
+      await expect(
+        draft(own.bookId, other.vendorId, own.expenseId),
+      ).rejects.toThrow("Vendor not found in this book");
+      expect(await ordersIn(own.bookId)).toHaveLength(0);
+    });
+
+    test("refuses another book's expense account", async () => {
+      const own = await seed("org_poxb_acct_own");
+      const other = await seed("org_poxb_acct_other");
+
+      await expect(
+        draft(own.bookId, own.vendorId, other.expenseId),
+      ).rejects.toThrow("Account not found in this book");
+      expect(await ordersIn(own.bookId)).toHaveLength(0);
+    });
+
+    test("refuses another book's tax jurisdiction", async () => {
+      const own = await seed("org_poxb_tax_own");
+      const other = await seed("org_poxb_tax_other");
+      const otherTax = await seedJurisdiction(other.bookId);
+
+      await expect(
+        draft(own.bookId, own.vendorId, own.expenseId, otherTax),
+      ).rejects.toThrow("Tax jurisdiction not found in this book");
+      expect(await ordersIn(own.bookId)).toHaveLength(0);
+    });
+
+    test("accepts references from the order's own book", async () => {
+      const own = await seed("org_poxb_ok");
+      const ownTax = await seedJurisdiction(own.bookId);
+
+      const result = await draft(
+        own.bookId,
+        own.vendorId,
+        own.expenseId,
+        ownTax,
+      );
+      expect(result.lineCount).toBe(1);
+    });
+
+    test("refuses to convert a stale order whose line points at another book", async () => {
+      const own = await seed("org_poxb_stale");
+      const other = await seed("org_poxb_stale_other");
+      // Written straight to the table, as an order stored before draft
+      // creation checked references would be
+      const [po] = await harness.db
+        .insert(purchaseOrderTable)
+        .values({
+          bookId: own.bookId,
+          vendorId: own.vendorId,
+          number: "PO-STALE",
+          status: "open",
+          date: "2026-03-01",
+          subtotal: "10.0000",
+          total: "10.0000",
+        })
+        .returning();
+      await harness.db.insert(purchaseOrderLineTable).values({
+        purchaseOrderId: po!.id,
+        description: "Supplies",
+        quantity: "1.0000",
+        unitPrice: "10.0000",
+        amount: "10.0000",
+        expenseAccountId: other.expenseId,
+        sortOrder: 0,
+      });
+
+      await expect(
+        convertPurchaseOrderToBill({
+          purchaseOrderId: po!.id,
+          bookId: own.bookId,
+          billNumber: "BILL-STALE",
+          billDate: "2026-03-02",
+          dueDate: "2026-04-01",
+        }),
+      ).rejects.toThrow("Account not found in this book");
+
+      const bills = await harness.db
+        .select()
+        .from(billTable)
+        .where(eq(billTable.bookId, own.bookId));
+      expect(bills).toHaveLength(0);
+      const [after] = await harness.db
+        .select()
+        .from(purchaseOrderTable)
+        .where(eq(purchaseOrderTable.id, po!.id));
+      expect(after?.status).toBe("open");
+    });
   });
 });

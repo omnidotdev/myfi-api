@@ -1,6 +1,7 @@
 import { desc, eq } from "drizzle-orm";
 import { Elysia, t } from "elysia";
 
+import { findForeignBookRef } from "lib/books/bookReferences";
 import { dbPool } from "lib/db/db";
 import { inventoryItemTable, inventoryTransactionTable } from "lib/db/schema";
 import {
@@ -88,6 +89,18 @@ const inventoryRoutes = new Elysia({ prefix: "/api/inventory-items" })
         return {
           error: err instanceof Error ? err.message : "Invalid item accounts",
         };
+      }
+      // Every account the item posts to must belong to the item's own book
+      const foreign = await findForeignBookRef(body.bookId, {
+        account: [
+          accounts.assetAccountId,
+          accounts.cogsAccountId,
+          body.incomeAccountId,
+        ],
+      });
+      if (foreign) {
+        set.status = 400;
+        return { error: `${foreign} not found in this book` };
       }
       const [item] = await dbPool
         .insert(inventoryItemTable)

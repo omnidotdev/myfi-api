@@ -21,6 +21,11 @@ const isClientError = (message: string): boolean =>
     message,
   );
 
+// "not found" means the addressed record is missing (404), unless the message
+// names a row the record points at in another book, which is a bad record (400)
+const isMissingRecord = (message: string): boolean =>
+  /not found/i.test(message) && !/in this book/i.test(message);
+
 /**
  * Vendor-credit actions that post to the ledger, the accounts-payable mirror of
  * the credit-memo routes. Reads are served by PostGraphile; these routes cover
@@ -137,7 +142,7 @@ const vendorCreditRoutes = new Elysia({ prefix: "/api/vendor-credits" })
       } catch (err) {
         const message = err instanceof Error ? err.message : "Post failed";
         if (isClientError(message)) {
-          set.status = /not found/i.test(message) ? 404 : 400;
+          set.status = isMissingRecord(message) ? 404 : 400;
           return { error: message };
         }
         console.error("[vendor-credits] post failed:", err);

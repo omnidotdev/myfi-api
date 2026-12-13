@@ -2,6 +2,7 @@ import { and, asc, eq } from "drizzle-orm";
 
 import { isPeriodLocked } from "lib/accounting/periodLock";
 import { buildBillPostings } from "lib/billing/billPosting";
+import { assertBookRefs } from "lib/books/bookReferences";
 import { dbPool } from "lib/db/db";
 import {
   accountTable,
@@ -78,6 +79,7 @@ export const postVendorCredit = async (
       quantity: vendorCreditLineTable.quantity,
       unitPrice: vendorCreditLineTable.unitPrice,
       expenseAccountId: vendorCreditLineTable.expenseAccountId,
+      taxJurisdictionId: vendorCreditLineTable.taxJurisdictionId,
       discountPercent: vendorCreditLineTable.discountPercent,
       taxRate: taxJurisdictionTable.rate,
       taxPayableAccountId: taxJurisdictionTable.taxPayableAccountId,
@@ -85,13 +87,25 @@ export const postVendorCredit = async (
     .from(vendorCreditLineTable)
     .leftJoin(
       taxJurisdictionTable,
-      eq(vendorCreditLineTable.taxJurisdictionId, taxJurisdictionTable.id),
+      and(
+        eq(vendorCreditLineTable.taxJurisdictionId, taxJurisdictionTable.id),
+        eq(taxJurisdictionTable.bookId, credit.bookId),
+      ),
     )
     .where(eq(vendorCreditLineTable.vendorCreditId, vendorCreditId));
 
   if (lineRows.length === 0) {
     throw new Error("Vendor credit has no lines to post");
   }
+
+  // A draft stored before draft creation checked references could still point
+  // at another book's vendor, expense account or jurisdiction, so re-check
+  // before anything is posted
+  await assertBookRefs(credit.bookId, {
+    vendor: [credit.vendorId],
+    account: lineRows.map((row) => row.expenseAccountId),
+    taxJurisdiction: lineRows.map((row) => row.taxJurisdictionId),
+  });
 
   const [apAccount] = await dbPool
     .select({ id: accountTable.id })

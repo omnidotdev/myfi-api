@@ -6,8 +6,10 @@ import {
   accountTable,
   billTable,
   bookTable,
+  journalEntryTable,
   journalLineTable,
   taxJurisdictionTable,
+  vendorCreditLineTable,
   vendorCreditTable,
   vendorTable,
 } from "lib/db/schema";
@@ -408,5 +410,214 @@ describe("vendor credits", () => {
     await expect(
       voidVendorCredit(vcDraft.vendorCreditId, bookId, "2026-03-07"),
     ).rejects.toThrow("applied to bills");
+  });
+
+  // A caller authorized for one book must not be able to point a vendor credit
+  // at another book's vendor, expense account or tax jurisdiction
+  describe("cross-book references", () => {
+    const seedBook = async (organizationId: string) => {
+      const { db } = harness;
+      const [book] = await db
+        .insert(bookTable)
+        .values({ organizationId, name: "VC Xb", type: "llc" })
+        .returning();
+      const bookId = book!.id;
+      await acct(bookId, "AP", "liability", "accounts_payable");
+      const expense = await acct(
+        bookId,
+        "Supplies",
+        "expense",
+        "operating_expense",
+      );
+      const payable = await acct(bookId, "Tax", "liability", "other_liability");
+      const [jur] = await db
+        .insert(taxJurisdictionTable)
+        .values({
+          bookId,
+          name: "State",
+          rate: "0.100000",
+          filingFrequency: "annually",
+          taxPayableAccountId: payable.id,
+        })
+        .returning();
+      const [vendor] = await db
+        .insert(vendorTable)
+        .values({ bookId, name: "Seller" })
+        .returning();
+      return {
+        bookId,
+        expenseId: expense.id,
+        jurId: jur!.id,
+        vendorId: vendor!.id,
+      };
+    };
+
+    const draft = (
+      bookId: string,
+      vendorId: string,
+      expenseAccountId: string,
+      taxJurisdictionId?: string,
+    ) =>
+      createVendorCreditDraft({
+        bookId,
+        vendorId,
+        number: "VC-X",
+        date: "2026-03-01",
+        lines: [
+          {
+            description: "Returned supplies",
+            quantity: 1,
+            unitPrice: 100,
+            expenseAccountId,
+            taxJurisdictionId,
+          },
+        ],
+      });
+
+    const creditsIn = (bookId: string) =>
+      harness.db
+        .select()
+        .from(vendorCreditTable)
+        .where(eq(vendorCreditTable.bookId, bookId));
+
+    test("refuses another book's vendor", async () => {
+      const own = await seedBook("org_vcxb_vendor_own");
+      const other = await seedBook("org_vcxb_vendor_other");
+
+      await expect(
+        draft(own.bookId, other.vendorId, own.expenseId),
+      ).rejects.toThrow("Vendor not found in this book");
+      expect(await creditsIn(own.bookId)).toHaveLength(0);
+    });
+
+    test("refuses another book's expense account", async () => {
+      const own = await seedBook("org_vcxb_acct_own");
+      const other = await seedBook("org_vcxb_acct_other");
+
+      await expect(
+        draft(own.bookId, own.vendorId, other.expenseId),
+      ).rejects.toThrow("Account not found in this book");
+      expect(await creditsIn(own.bookId)).toHaveLength(0);
+    });
+
+    test("refuses another book's tax jurisdiction", async () => {
+      const own = await seedBook("org_vcxb_tax_own");
+      const other = await seedBook("org_vcxb_tax_other");
+
+      await expect(
+        draft(own.bookId, own.vendorId, own.expenseId, other.jurId),
+      ).rejects.toThrow("Tax jurisdiction not found in this book");
+      expect(await creditsIn(own.bookId)).toHaveLength(0);
+    });
+
+    test("accepts references from the credit's own book", async () => {
+      const own = await seedBook("org_vcxb_ok");
+
+      const result = await draft(
+        own.bookId,
+        own.vendorId,
+        own.expenseId,
+        own.jurId,
+      );
+      expect(result.lineCount).toBe(1);
+      expect(await creditsIn(own.bookId)).toHaveLength(1);
+    });
+
+    // Drafts written before draft creation checked references can still point
+    // at another book's rows, so posting re-checks them
+    describe("stale drafts at post time", () => {
+      const insertDraft = async (
+        bookId: string,
+        vendorId: string,
+        expenseAccountId: string,
+        taxJurisdictionId: string | null,
+      ) => {
+        const [credit] = await harness.db
+          .insert(vendorCreditTable)
+          .values({
+            bookId,
+            vendorId,
+            number: `S-${crypto.randomUUID().slice(0, 8)}`,
+            status: "draft",
+            date: "2026-03-01",
+            subtotal: "100.0000",
+            taxAmount: "0.0000",
+            total: "100.0000",
+          })
+          .returning();
+        await harness.db.insert(vendorCreditLineTable).values({
+          vendorCreditId: credit!.id,
+          description: "Returned supplies",
+          quantity: "1.0000",
+          unitPrice: "100.0000",
+          amount: "100.0000",
+          expenseAccountId,
+          taxJurisdictionId,
+          sortOrder: 0,
+        });
+        return credit!.id;
+      };
+
+      const expectUnposted = async (vendorCreditId: string) => {
+        const entries = await harness.db
+          .select()
+          .from(journalEntryTable)
+          .where(eq(journalEntryTable.sourceReferenceId, vendorCreditId));
+        expect(entries).toHaveLength(0);
+        const [credit] = await harness.db
+          .select()
+          .from(vendorCreditTable)
+          .where(eq(vendorCreditTable.id, vendorCreditId));
+        expect(credit?.status).toBe("draft");
+      };
+
+      test("refuses a line that credits another book's expense account", async () => {
+        const own = await seedBook("org_vcstale_acct");
+        const other = await seedBook("org_vcstale_acct_other");
+        const id = await insertDraft(
+          own.bookId,
+          own.vendorId,
+          other.expenseId,
+          null,
+        );
+
+        await expect(postVendorCredit(id, own.bookId)).rejects.toThrow(
+          "Account not found in this book",
+        );
+        await expectUnposted(id);
+      });
+
+      test("refuses a line taxed by another book's jurisdiction", async () => {
+        const own = await seedBook("org_vcstale_tax");
+        const other = await seedBook("org_vcstale_tax_other");
+        const id = await insertDraft(
+          own.bookId,
+          own.vendorId,
+          own.expenseId,
+          other.jurId,
+        );
+
+        await expect(postVendorCredit(id, own.bookId)).rejects.toThrow(
+          "Tax jurisdiction not found in this book",
+        );
+        await expectUnposted(id);
+      });
+
+      test("refuses a credit whose vendor is in another book", async () => {
+        const own = await seedBook("org_vcstale_vendor");
+        const other = await seedBook("org_vcstale_vendor_other");
+        const id = await insertDraft(
+          own.bookId,
+          other.vendorId,
+          own.expenseId,
+          null,
+        );
+
+        await expect(postVendorCredit(id, own.bookId)).rejects.toThrow(
+          "Vendor not found in this book",
+        );
+        await expectUnposted(id);
+      });
+    });
   });
 });

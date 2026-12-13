@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { Elysia, t } from "elysia";
 
 import { emitAudit } from "lib/audit";
+import { findForeignBookRef } from "lib/books/bookReferences";
 import { dbPool } from "lib/db/db";
 import {
   billLineTable,
@@ -40,6 +41,16 @@ const taxJurisdictionRoutes = new Elysia({
       if (!Number.isFinite(rate) || rate < 0) {
         set.status = 400;
         return { error: "rate must be a non-negative number" };
+      }
+
+      // Collected tax is remitted from this account, so it must be the
+      // jurisdiction's own book's
+      const foreign = await findForeignBookRef(body.bookId, {
+        account: [body.taxPayableAccountId],
+      });
+      if (foreign) {
+        set.status = 400;
+        return { error: `${foreign} not found in this book` };
       }
 
       const [jurisdiction] = await dbPool
@@ -104,8 +115,16 @@ const taxJurisdictionRoutes = new Elysia({
       if (body.code !== undefined) updates.code = body.code;
       if (body.filingFrequency !== undefined)
         updates.filingFrequency = body.filingFrequency;
-      if (body.taxPayableAccountId !== undefined)
+      if (body.taxPayableAccountId !== undefined) {
+        const foreign = await findForeignBookRef(existing.bookId, {
+          account: [body.taxPayableAccountId],
+        });
+        if (foreign) {
+          set.status = 400;
+          return { error: `${foreign} not found in this book` };
+        }
         updates.taxPayableAccountId = body.taxPayableAccountId;
+      }
       if (body.rate !== undefined) {
         const rate = Number(body.rate);
         if (!Number.isFinite(rate) || rate < 0) {

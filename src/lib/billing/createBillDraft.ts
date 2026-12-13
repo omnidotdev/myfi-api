@@ -1,3 +1,4 @@
+import { assertBookRefs } from "lib/books/bookReferences";
 import { dbPool } from "lib/db/db";
 import { billLineTable, billTable } from "lib/db/schema";
 import {
@@ -63,6 +64,13 @@ export const createBillDraft = async (
   if (lines.length === 0) {
     throw new Error("A bill needs at least one line");
   }
+
+  // Every referenced row must belong to the bill's own book
+  await assertBookRefs(bookId, {
+    vendor: [vendorId],
+    account: lines.map((line) => line.expenseAccountId),
+    taxJurisdiction: lines.map((line) => line.taxJurisdictionId),
+  });
 
   const priced = lines.map((line, index) => ({
     ...line,

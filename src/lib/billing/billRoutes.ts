@@ -16,6 +16,11 @@ const isClientError = (message: string): boolean =>
     message,
   );
 
+// "not found" means the addressed record is missing (404), unless the message
+// names a row the record points at in another book, which is a bad record (400)
+const isMissingRecord = (message: string): boolean =>
+  /not found/i.test(message) && !/in this book/i.test(message);
+
 /**
  * Vendor bill (accounts payable) actions that post to the ledger, mirroring the
  * invoice routes. Reads are book-scoped and ownership-guarded; book access is
@@ -130,7 +135,7 @@ const billRoutes = new Elysia({ prefix: "/api/bills" })
       } catch (err) {
         const message = err instanceof Error ? err.message : "Post failed";
         if (isClientError(message)) {
-          set.status = /not found/i.test(message) ? 404 : 400;
+          set.status = isMissingRecord(message) ? 404 : 400;
           return { error: message };
         }
         console.error("[bills] post failed:", err);
