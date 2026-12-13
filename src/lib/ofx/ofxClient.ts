@@ -1,5 +1,6 @@
 import { decryptToken } from "lib/encryption/tokenEncryption";
 import parseOfx from "lib/import/parseOfx";
+import { OFX_REQUEST_TIMEOUT_MS, assertPublicOfxUrl } from "./ofxUrl";
 
 import type { ParsedTransaction } from "lib/import/importTransactions";
 
@@ -89,15 +90,21 @@ const fetchOfxTransactions = async (
   config: OfxConnectionConfig,
   startDate: string,
 ): Promise<ParsedTransaction[]> => {
+  // The server URL is user-supplied (and stored configs predate any check), so
+  // validate it on every call: public https hosts only, never internal ones
+  const url = await assertPublicOfxUrl(config.ofxUrl);
   const requestBody = buildOfxRequest(config, startDate);
 
-  const response = await fetch(config.ofxUrl, {
+  const response = await fetch(url, {
     method: "POST",
     headers: {
       "Content-Type": "application/x-ofx",
       Accept: "application/ofx",
     },
     body: requestBody,
+    // A redirect would skip the address check, so refuse to follow one
+    redirect: "error",
+    signal: AbortSignal.timeout(OFX_REQUEST_TIMEOUT_MS),
   });
 
   if (!response.ok) {
