@@ -3,6 +3,7 @@ import { Elysia, t } from "elysia";
 
 import { isPeriodLocked, periodFromDate } from "lib/accounting/periodLock";
 import { emitAudit } from "lib/audit";
+import { findForeignBookRef } from "lib/books/bookReferences";
 import { dbPool } from "lib/db/db";
 import {
   fixedAssetTable,
@@ -93,6 +94,20 @@ const fixedAssetRoutes = new Elysia({ prefix: "/api/fixed-assets" })
   .post(
     "/",
     async ({ body, set }) => {
+      // Depreciation and disposal post to these accounts, so all three must be
+      // the book's own
+      const foreign = await findForeignBookRef(body.bookId, {
+        account: [
+          body.assetAccountId,
+          body.depreciationExpenseAccountId,
+          body.accumulatedDepreciationAccountId,
+        ],
+      });
+      if (foreign) {
+        set.status = 400;
+        return { error: `${foreign} not found in this book` };
+      }
+
       const [asset] = await dbPool
         .insert(fixedAssetTable)
         .values({
@@ -153,6 +168,18 @@ const fixedAssetRoutes = new Elysia({ prefix: "/api/fixed-assets" })
       if (!asset || asset.bookId !== body.bookId) {
         set.status = 404;
         return { error: "Asset not found" };
+      }
+
+      const foreign = await findForeignBookRef(asset.bookId, {
+        account: [
+          body.assetAccountId,
+          body.depreciationExpenseAccountId,
+          body.accumulatedDepreciationAccountId,
+        ],
+      });
+      if (foreign) {
+        set.status = 400;
+        return { error: `${foreign} not found in this book` };
       }
 
       // Fields that change the depreciation schedule cannot be edited once any
@@ -338,6 +365,16 @@ const fixedAssetRoutes = new Elysia({ prefix: "/api/fixed-assets" })
       if (Number.isNaN(proceeds) || proceeds < 0) {
         set.status = 400;
         return { error: "disposalProceeds must be a non-negative number" };
+      }
+
+      // The disposal entry posts to these accounts, so both must be in the
+      // asset's book
+      const foreign = await findForeignBookRef(asset.bookId, {
+        account: [body.proceedsAccountId, body.gainLossAccountId],
+      });
+      if (foreign) {
+        set.status = 400;
+        return { error: `${foreign} not found in this book` };
       }
 
       // Disposal writes to the ledger, so it must respect the period lock

@@ -4,6 +4,7 @@ import { Elysia, t } from "elysia";
 import { isPeriodLocked, periodFromDate } from "lib/accounting/periodLock";
 import { calculateSchedule } from "lib/amortization/calculateSchedule";
 import { emitAudit } from "lib/audit";
+import { findForeignBookRef } from "lib/books/bookReferences";
 import { dbPool } from "lib/db/db";
 import {
   accountTable,
@@ -68,6 +69,20 @@ const loanRoutes = new Elysia({ prefix: "/api/loans" })
   .post(
     "/",
     async ({ body, set }) => {
+      // Amortization and payoff post to these accounts, so all three must be
+      // the book's own
+      const foreign = await findForeignBookRef(body.bookId, {
+        account: [
+          body.liabilityAccountId,
+          body.interestAccountId,
+          body.paymentAccountId,
+        ],
+      });
+      if (foreign) {
+        set.status = 400;
+        return { error: `${foreign} not found in this book` };
+      }
+
       const [loan] = await dbPool
         .insert(loanTable)
         .values({
@@ -383,6 +398,15 @@ const loanRoutes = new Elysia({ prefix: "/api/loans" })
       if (Number.isNaN(payoffAmount) || payoffAmount <= 0) {
         set.status = 400;
         return { error: "payoffAmount must be a positive number" };
+      }
+
+      // The payoff posts to this account, so it must be in the loan's book
+      const foreign = await findForeignBookRef(loan.bookId, {
+        account: [body.payoffAccountId],
+      });
+      if (foreign) {
+        set.status = 400;
+        return { error: `${foreign} not found in this book` };
       }
 
       // Posting the payoff writes to the ledger, so refuse a closed period

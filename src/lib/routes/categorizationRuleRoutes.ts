@@ -2,6 +2,7 @@ import { asc, desc, eq } from "drizzle-orm";
 import { Elysia, t } from "elysia";
 
 import { emitAudit } from "lib/audit";
+import { findForeignBookRef } from "lib/books/bookReferences";
 import { dbPool } from "lib/db/db";
 import {
   categorizationRuleSplitTable,
@@ -108,6 +109,31 @@ const validateSplits = (splits: SplitInput[]): SplitValidationResult => {
   return { valid: true };
 };
 
+/**
+ * Find a rule reference that is outside the book. Applying a rule posts to its
+ * accounts and tags its split lines, so every one must be the book's own
+ * @returns The offending kind's label, or null when all are in the book
+ */
+const findForeignRuleRef = (
+  bookId: string,
+  rule: {
+    debitAccountId?: string;
+    creditAccountId?: string;
+    splits?: SplitInput[];
+  },
+) => {
+  const splits = rule.splits ?? [];
+
+  return findForeignBookRef(bookId, {
+    account: [
+      rule.debitAccountId,
+      rule.creditAccountId,
+      ...splits.map((s) => s.accountId),
+    ],
+    tag: splits.map((s) => s.tagId),
+  });
+};
+
 const splitBodySchema = t.Object({
   accountId: t.String(),
   side: t.String(),
@@ -158,6 +184,12 @@ const categorizationRuleRoutes = new Elysia({
           set.status = 400;
           return { error: validation.error };
         }
+      }
+
+      const foreign = await findForeignRuleRef(body.bookId, body);
+      if (foreign) {
+        set.status = 400;
+        return { error: `${foreign} not found in this book` };
       }
 
       const rule = await dbPool.transaction(async (tx) => {
@@ -254,6 +286,12 @@ const categorizationRuleRoutes = new Elysia({
           set.status = 400;
           return { error: validation.error };
         }
+      }
+
+      const foreign = await findForeignRuleRef(existing.bookId, body);
+      if (foreign) {
+        set.status = 400;
+        return { error: `${foreign} not found in this book` };
       }
 
       const { splits, ...ruleUpdates } = body;

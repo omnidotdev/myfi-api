@@ -2,6 +2,7 @@ import { and, desc, eq } from "drizzle-orm";
 import { Elysia, t } from "elysia";
 
 import { emitAudit } from "lib/audit";
+import { findForeignBookRef } from "lib/books/bookReferences";
 import { learnRule } from "lib/categorization";
 import { dbPool } from "lib/db/db";
 import {
@@ -68,6 +69,16 @@ const reconciliationRoutes = new Elysia({ prefix: "/api/reconciliation" })
       const reviewedBy = auth.userId;
       const hasCorrectionAccounts = debitAccountId && creditAccountId;
 
+      // A correction repoints the entry's lines (and learns a rule) onto these
+      // accounts, so refuse any outside the item's book before touching a line
+      const foreign = await findForeignBookRef(existing.bookId, {
+        account: [debitAccountId, creditAccountId],
+      });
+      if (foreign) {
+        set.status = 400;
+        return { error: `${foreign} not found in this book` };
+      }
+
       // If correction accounts are provided, update journal lines and learn
       if (hasCorrectionAccounts && existing.journalEntryId) {
         const lines = await dbPool
@@ -75,8 +86,9 @@ const reconciliationRoutes = new Elysia({ prefix: "/api/reconciliation" })
           .from(journalLineTable)
           .where(eq(journalLineTable.journalEntryId, existing.journalEntryId));
 
-        // Update debit line (line with non-zero debit)
-        const debitLine = lines.find((l) => l.debit !== "0");
+        // Update debit line (line with non-zero debit). Amounts come back as
+        // numeric strings like "0.0000", so compare by value, not by text
+        const debitLine = lines.find((l) => Number(l.debit) !== 0);
         if (debitLine) {
           await dbPool
             .update(journalLineTable)
@@ -85,7 +97,7 @@ const reconciliationRoutes = new Elysia({ prefix: "/api/reconciliation" })
         }
 
         // Update credit line (line with non-zero credit)
-        const creditLine = lines.find((l) => l.credit !== "0");
+        const creditLine = lines.find((l) => Number(l.credit) !== 0);
         if (creditLine) {
           await dbPool
             .update(journalLineTable)
@@ -114,8 +126,8 @@ const reconciliationRoutes = new Elysia({ prefix: "/api/reconciliation" })
           .from(journalLineTable)
           .where(eq(journalLineTable.journalEntryId, existing.journalEntryId));
 
-        const debitLine = lines.find((l) => l.debit !== "0");
-        const creditLine = lines.find((l) => l.credit !== "0");
+        const debitLine = lines.find((l) => Number(l.debit) !== 0);
+        const creditLine = lines.find((l) => Number(l.credit) !== 0);
 
         if (debitLine && creditLine) {
           const [entry] = await dbPool
