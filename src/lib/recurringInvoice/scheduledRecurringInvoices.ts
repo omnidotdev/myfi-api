@@ -1,3 +1,4 @@
+import { logSafeError } from "lib/logging/logSafeError";
 import { materializeRecurringInvoices } from "./materializeRecurringInvoices";
 
 /**
@@ -21,7 +22,7 @@ const startScheduledRecurringInvoices = () => {
         );
       }
     } catch (err) {
-      console.error("[ScheduledRecurringInvoices] Failed:", err);
+      console.error("[ScheduledRecurringInvoices] Failed:", logSafeError(err));
     }
   };
 

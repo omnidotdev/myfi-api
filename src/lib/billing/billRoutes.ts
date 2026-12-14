@@ -3,6 +3,7 @@ import { Elysia, t } from "elysia";
 
 import { dbPool } from "lib/db/db";
 import { billLineTable, billTable, vendorTable } from "lib/db/schema";
+import { logSafeError } from "lib/logging/logSafeError";
 import { createBillDraft } from "./createBillDraft";
 import { payBillsBatch } from "./payBillsBatch";
 import { postBill } from "./postBill";
@@ -99,7 +100,7 @@ const billRoutes = new Elysia({ prefix: "/api/bills" })
           set.status = 400;
           return { error: message };
         }
-        console.error("[bills] create failed:", err);
+        console.error("[bills] create failed:", logSafeError(err));
         set.status = 500;
         return { error: "Could not create the bill" };
       }
@@ -138,7 +139,7 @@ const billRoutes = new Elysia({ prefix: "/api/bills" })
           set.status = isMissingRecord(message) ? 404 : 400;
           return { error: message };
         }
-        console.error("[bills] post failed:", err);
+        console.error("[bills] post failed:", logSafeError(err));
         set.status = 500;
         return { error: "Could not post the bill" };
       }
@@ -172,7 +173,7 @@ const billRoutes = new Elysia({ prefix: "/api/bills" })
           set.status = /not found/i.test(message) ? 404 : 400;
           return { error: message };
         }
-        console.error("[bills] payment failed:", err);
+        console.error("[bills] payment failed:", logSafeError(err));
         set.status = 500;
         return { error: "Could not record the payment" };
       }
@@ -201,7 +202,7 @@ const billRoutes = new Elysia({ prefix: "/api/bills" })
           set.status = /not found/i.test(message) ? 404 : 400;
           return { error: message };
         }
-        console.error("[bills] void failed:", err);
+        console.error("[bills] void failed:", logSafeError(err));
         set.status = 500;
         return { error: "Could not void the bill" };
       }
@@ -235,7 +236,7 @@ const billRoutes = new Elysia({ prefix: "/api/bills" })
           set.status = /not found/i.test(message) ? 404 : 400;
           return { error: message };
         }
-        console.error("[bills] batch pay failed:", err);
+        console.error("[bills] batch pay failed:", logSafeError(err));
         set.status = 500;
         return { error: "Could not pay the bills" };
       }

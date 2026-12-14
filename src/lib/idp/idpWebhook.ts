@@ -4,6 +4,7 @@ import { Elysia, t } from "elysia";
 
 import { deleteOrganizationBooks } from "lib/books/deleteBooks";
 import { IDP_WEBHOOK_SECRET } from "lib/config/env.config";
+import { logSafeError } from "lib/logging/logSafeError";
 
 import type { DeleteBooksDeps } from "lib/books/deleteBooks";
 
@@ -103,7 +104,7 @@ export const createIdpWebhook = ({
       } catch (err) {
         console.error(
           `[IDP Webhook] organization.deleted for ${organizationId} failed`,
-          err,
+          logSafeError(err),
         );
         set.status = 500;
         return { error: "Internal Server Error" };

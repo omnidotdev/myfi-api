@@ -4,6 +4,7 @@ import { Elysia, t } from "elysia";
 import { findForeignBookRef } from "lib/books/bookReferences";
 import { dbPool } from "lib/db/db";
 import { timeEntryTable } from "lib/db/schema";
+import { logSafeError } from "lib/logging/logSafeError";
 import { authorizeBook } from "lib/middleware/bookAccess.middleware";
 import { billTimeEntries } from "./billTimeEntries";
 
@@ -182,7 +183,7 @@ const timeEntryRoutes = new Elysia({ prefix: "/api/time-entries" })
           set.status = 400;
           return { error: message };
         }
-        console.error("[time-entries] bill failed:", err);
+        console.error("[time-entries] bill failed:", logSafeError(err));
         set.status = 500;
         return { error: "Could not bill the time entries" };
       }

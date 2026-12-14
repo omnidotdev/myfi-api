@@ -7,6 +7,7 @@ import {
   recurringInvoiceTable,
 } from "lib/db/schema";
 import { createInvoiceDraft } from "lib/invoicing/createInvoiceDraft";
+import { logSafeError } from "lib/logging/logSafeError";
 import { advanceDate } from "lib/recurring/advanceDate";
 
 import type {
@@ -166,7 +167,7 @@ export const materializeRecurringInvoices = async (opts: {
     } catch (err) {
       console.error(
         `[recurring-invoices] skipped template ${template.id}:`,
-        err instanceof Error ? err.message : err,
+        logSafeError(err),
       );
     }
   }
