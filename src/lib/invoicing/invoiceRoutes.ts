@@ -4,6 +4,7 @@ import { Elysia, t } from "elysia";
 import { emitAudit } from "lib/audit";
 import { dbPool } from "lib/db/db";
 import { customerTable, invoiceLineTable, invoiceTable } from "lib/db/schema";
+import { logSafeError } from "lib/logging/logSafeError";
 import {
   MANTLE_MANAGED_MESSAGE,
   isMantleManaged,
@@ -114,7 +115,7 @@ const invoiceRoutes = new Elysia({ prefix: "/api/invoices" })
           set.status = 400;
           return { error: message };
         }
-        console.error("[invoices] create failed:", err);
+        console.error("[invoices] create failed:", logSafeError(err));
         set.status = 500;
         return { error: "Could not create the invoice" };
       }
@@ -168,7 +169,7 @@ const invoiceRoutes = new Elysia({ prefix: "/api/invoices" })
           set.status = /not found/i.test(message) ? 404 : 400;
           return { error: message };
         }
-        console.error("[invoices] post failed:", err);
+        console.error("[invoices] post failed:", logSafeError(err));
         set.status = 500;
         return { error: "Could not post the invoice" };
       }
@@ -215,7 +216,7 @@ const invoiceRoutes = new Elysia({ prefix: "/api/invoices" })
           set.status = /not found/i.test(message) ? 404 : 400;
           return { error: message };
         }
-        console.error("[invoices] payment failed:", err);
+        console.error("[invoices] payment failed:", logSafeError(err));
         set.status = 500;
         return { error: "Could not record the payment" };
       }
@@ -253,7 +254,7 @@ const invoiceRoutes = new Elysia({ prefix: "/api/invoices" })
           set.status = /not found/i.test(message) ? 404 : 400;
           return { error: message };
         }
-        console.error("[invoices] void failed:", err);
+        console.error("[invoices] void failed:", logSafeError(err));
         set.status = 500;
         return { error: "Could not void the invoice" };
       }

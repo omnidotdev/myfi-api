@@ -11,6 +11,7 @@ import {
   reconciliationQueueTable,
 } from "lib/db/schema";
 import { postDepreciation } from "lib/depreciation";
+import { logSafeError } from "lib/logging/logSafeError";
 import { saveNetWorthSnapshot } from "lib/netWorth/netWorthService";
 import syncTransactions from "lib/plaid/syncTransactions";
 import { notifications } from "lib/providers";
@@ -112,7 +113,7 @@ const runMonthlyClose = async (): Promise<CloseResult[]> => {
       } catch (err) {
         console.error(
           `[MonthlyClose] Failed to sync account ${account.id}:`,
-          err,
+          logSafeError(err),
         );
       }
     }
@@ -128,7 +129,7 @@ const runMonthlyClose = async (): Promise<CloseResult[]> => {
     } catch (err) {
       console.error(
         `[MonthlyClose] Failed to post depreciation for "${book.name}":`,
-        err,
+        logSafeError(err),
       );
     }
 
@@ -144,7 +145,7 @@ const runMonthlyClose = async (): Promise<CloseResult[]> => {
     } catch (err) {
       console.error(
         `[MonthlyClose] Failed to post amortization for "${book.name}":`,
-        err,
+        logSafeError(err),
       );
     }
 
@@ -282,7 +283,7 @@ const runMonthlyClose = async (): Promise<CloseResult[]> => {
       } catch (err) {
         console.error(
           `[MonthlyClose] Failed to save net worth snapshot for book "${book.name}":`,
-          err,
+          logSafeError(err),
         );
       }
 
@@ -331,7 +332,7 @@ const runMonthlyClose = async (): Promise<CloseResult[]> => {
         } catch (err) {
           console.error(
             `[MonthlyClose] Year-end close failed for "${book.name}":`,
-            err,
+            logSafeError(err),
           );
         }
       }

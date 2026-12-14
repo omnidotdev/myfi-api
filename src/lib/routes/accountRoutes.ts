@@ -6,6 +6,7 @@ import { emitAudit } from "lib/audit";
 import { findForeignBookRef } from "lib/books/bookReferences";
 import { dbPool } from "lib/db/db";
 import { accountTable } from "lib/db/schema";
+import { logSafeError } from "lib/logging/logSafeError";
 import { authorizeBook } from "lib/middleware/bookAccess.middleware";
 
 import type { InsertAccount } from "lib/db/schema";
@@ -287,7 +288,7 @@ const accountRoutes = new Elysia({ prefix: "/api/accounts" })
           set.status = 400;
           return { error: message };
         }
-        console.error("[accounts] transfer failed:", err);
+        console.error("[accounts] transfer failed:", logSafeError(err));
         set.status = 500;
         return { error: "Could not record the transfer" };
       }

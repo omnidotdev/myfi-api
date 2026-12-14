@@ -10,6 +10,7 @@ import {
   invoiceLineTable,
   taxJurisdictionTable,
 } from "lib/db/schema";
+import { logSafeError } from "lib/logging/logSafeError";
 import { authorizeBook } from "lib/middleware/bookAccess.middleware";
 import { recordSalesTaxPayment } from "lib/tax/recordSalesTaxPayment";
 
@@ -257,7 +258,7 @@ const taxJurisdictionRoutes = new Elysia({
           set.status = /not found/i.test(message) ? 404 : 400;
           return { error: message };
         }
-        console.error("[tax-jurisdictions] payment failed:", err);
+        console.error("[tax-jurisdictions] payment failed:", logSafeError(err));
         set.status = 500;
         return { error: "Could not record the tax payment" };
       }
