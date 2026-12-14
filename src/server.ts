@@ -52,6 +52,7 @@ import importRoutes from "lib/import/importRoutes";
 import profileRoutes from "lib/import/profileRoutes";
 import inventoryRoutes from "lib/inventory/inventoryRoutes";
 import invoiceRoutes from "lib/invoicing/invoiceRoutes";
+import { safeYogaLogger } from "lib/logging/logSafeError";
 import { mantleWebhook } from "lib/mantle";
 import authMiddleware from "lib/middleware/auth.middleware";
 import bookAccessMiddleware from "lib/middleware/bookAccess.middleware";
@@ -233,6 +234,9 @@ const app = new Elysia()
       schema,
       context: createGraphqlContext,
       graphiql: isDevEnv,
+      // Yoga logs the original of every error it masks, and a failed query's
+      // carries its parameters, so errors are logged safely
+      logging: safeYogaLogger,
       plugins: [
         ...armorPlugin,
         authenticationPlugin,

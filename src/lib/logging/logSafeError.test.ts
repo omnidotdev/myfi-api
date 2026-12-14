@@ -1,26 +1,89 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 
 import { DrizzleQueryError } from "drizzle-orm";
+import { GraphQLError } from "graphql";
+import { createSchema, createYoga } from "graphql-yoga";
 
-import { logSafeError } from "./logSafeError";
+import { logSafeError, logSafeStack, safeYogaLogger } from "./logSafeError";
+
+const SECRET = "Rent to Jane Doe";
+
+const failedQuery = (cause = new Error("deadlock detected")) =>
+  new DrizzleQueryError(
+    'insert into "journal_entry" ("memo") values ($1)',
+    [SECRET],
+    cause,
+  );
 
 describe("logSafeError", () => {
   test("never logs a failed query's parameters", () => {
-    const error = new DrizzleQueryError(
-      'insert into "journal_entry" ("memo", "amount") values ($1, $2)',
-      ["Rent to Jane Doe", "2450.00"],
-      new Error("deadlock detected"),
-    );
-
-    const logged = logSafeError(error);
+    const logged = logSafeError(failedQuery());
 
     expect(logged).toBe("failed query: deadlock detected");
-    expect(logged).not.toContain("Jane Doe");
-    expect(logged).not.toContain("2450.00");
+    expect(logged).not.toContain(SECRET);
+  });
+
+  test("recognizes a failed query through its GraphQL error", () => {
+    const error = new GraphQLError(failedQuery().message, {
+      originalError: failedQuery(),
+    });
+
+    expect(logSafeError(error)).toBe("failed query: deadlock detected");
   });
 
   test("names any other error by its message", () => {
     expect(logSafeError(new TypeError("boom"))).toBe("TypeError: boom");
     expect(logSafeError("thrown string")).toBe("unknown error");
+  });
+});
+
+describe("logSafeStack", () => {
+  test("never logs a failed query's own stack, only its driver error's", () => {
+    const cause = new Error("deadlock detected");
+    const error = failedQuery(cause);
+
+    expect(logSafeStack(error)).toBe(cause.stack);
+    expect(logSafeStack(error) ?? "").not.toContain(SECRET);
+  });
+
+  test("keeps any other error's stack", () => {
+    const error = new TypeError("boom");
+
+    expect(logSafeStack(error)).toBe(error.stack);
+    expect(logSafeStack("thrown string")).toBeUndefined();
+  });
+});
+
+describe("safeYogaLogger", () => {
+  test("never logs the parameters of a failed query Yoga masks", async () => {
+    const errorSpy = spyOn(console, "error").mockImplementation(() => {});
+
+    const yoga = createYoga({
+      schema: createSchema({
+        typeDefs: "type Query { journalEntry: String }",
+        resolvers: {
+          Query: {
+            journalEntry: () => {
+              throw failedQuery();
+            },
+          },
+        },
+      }),
+      maskedErrors: true,
+      logging: safeYogaLogger,
+    });
+
+    const response = await yoga.fetch("http://localhost/graphql", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ query: "{ journalEntry }" }),
+    });
+    await response.text();
+
+    const logged = errorSpy.mock.calls.flat().map(String).join("\n");
+    errorSpy.mockRestore();
+
+    expect(logged).toContain("failed query: deadlock detected");
+    expect(logged).not.toContain(SECRET);
   });
 });
