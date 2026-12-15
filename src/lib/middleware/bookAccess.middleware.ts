@@ -2,8 +2,16 @@ import { and, eq } from "drizzle-orm";
 import { Elysia } from "elysia";
 
 import { extractBearerToken, resolveUserFromToken } from "lib/auth";
+import {
+  bookHasOwner,
+  isWorkspaceCustodian,
+  membershipIn,
+} from "lib/books/bookCustody";
 import { dbPool } from "lib/db/db";
-import { bookAccessTable } from "lib/db/schema";
+import { bookAccessTable, bookTable } from "lib/db/schema";
+
+import type { Observer } from "lib/auth";
+import type { BookCaller } from "lib/books/bookCustody";
 
 type BookRole = "owner" | "editor" | "viewer";
 
@@ -14,30 +22,75 @@ const ROLE_HIERARCHY: Record<BookRole, number> = {
 };
 
 /**
- * Check if a user has access to a book with at least the required role.
- * Returns the user's role if access is granted, null otherwise.
+ * Check if a caller has access to a book with at least the required role.
+ * Returns the caller's role if access is granted, null otherwise.
+ *
+ * Every book belongs to a workspace, so the caller must still be a member of
+ * the book's workspace (from their live workspaces) on top of holding a grant
+ * on the book: a member who leaves a workspace loses its books at once, even
+ * before their grants are cleaned up. A book with no owner left (its only
+ * owner left the workspace) is owned by the workspace's owners and admins
  */
 export const checkBookAccess = async (
-  userId: string,
+  caller: BookCaller,
   bookId: string,
   requiredRole: BookRole = "viewer",
 ): Promise<BookRole | null> => {
+  const [book] = await dbPool
+    .select({ organizationId: bookTable.organizationId })
+    .from(bookTable)
+    .where(eq(bookTable.id, bookId));
+
+  if (!book) return null;
+
+  const membership = membershipIn(caller, book.organizationId);
+  if (!membership) return null;
+
   const [access] = await dbPool
     .select({ role: bookAccessTable.role })
     .from(bookAccessTable)
     .where(
       and(
         eq(bookAccessTable.bookId, bookId),
-        eq(bookAccessTable.userId, userId),
+        eq(bookAccessTable.userId, caller.id),
       ),
     );
 
-  if (!access) return null;
+  let role = access?.role as BookRole | undefined;
 
-  const userLevel = ROLE_HIERARCHY[access.role as BookRole] ?? 0;
+  if (
+    role !== "owner" &&
+    isWorkspaceCustodian(membership) &&
+    !(await bookHasOwner(bookId))
+  ) {
+    role = "owner";
+  }
+
+  if (!role) return null;
+
+  const userLevel = ROLE_HIERARCHY[role] ?? 0;
   const requiredLevel = ROLE_HIERARCHY[requiredRole] ?? 0;
 
-  return userLevel >= requiredLevel ? (access.role as BookRole) : null;
+  return userLevel >= requiredLevel ? role : null;
+};
+
+/** The caller a book check is made for, from a resolved observer */
+const callerOf = (observer: Observer): BookCaller => ({
+  id: observer.id,
+  organizations: observer.organizations ?? [],
+});
+
+/**
+ * Resolve the caller and their live workspaces from the bearer token
+ * @returns The caller, or null when the token does not resolve
+ */
+export const resolveCaller = async (
+  request: Request,
+): Promise<BookCaller | null> => {
+  const token = extractBearerToken(request.headers.get("authorization"));
+  const user = token ? await resolveUserFromToken(token) : null;
+
+  return user?.id ? callerOf(user) : null;
 };
 
 /**
@@ -57,11 +110,10 @@ export const authorizeBook = async (
   requiredRole: BookRole,
   set: { status?: number | string },
 ): Promise<{ userId: string } | null> => {
-  const token = extractBearerToken(request.headers.get("authorization"));
-  const user = token ? await resolveUserFromToken(token) : null;
+  const caller = await resolveCaller(request);
 
-  if (user?.id && (await checkBookAccess(user.id, bookId, requiredRole))) {
-    return { userId: user.id };
+  if (caller && (await checkBookAccess(caller, bookId, requiredRole))) {
+    return { userId: caller.id };
   }
 
   set.status = 403;
@@ -135,8 +187,9 @@ export const resolveRequestBookId = (
 
 /**
  * Book access authorization middleware.
- * Checks the book_access table to verify the authenticated user has
- * permission to access the requested book. Applies to any route that
+ * Checks the book_access table, and the caller's live membership of the book's
+ * workspace, to verify the authenticated user has permission to access the
+ * requested book. Applies to any route that
  * includes a bookId in the query params, request body or route params; those
  * sources must all agree (see resolveRequestBookId).
  *
@@ -176,14 +229,14 @@ const bookAccessMiddleware = new Elysia({ name: "book-access-middleware" })
       };
 
       // Resolve user from the auth header (already verified by auth middleware)
-      const userId = await resolveCallerId(request);
+      const caller = await resolveCaller(request);
 
-      if (!userId) return forbidden("Authentication required for book access");
+      if (!caller) return forbidden("Authentication required for book access");
 
       const method = request.method.toUpperCase();
       const requiredRole: BookRole = method === "GET" ? "viewer" : "editor";
 
-      const role = await checkBookAccess(userId, bookId, requiredRole);
+      const role = await checkBookAccess(caller, bookId, requiredRole);
 
       if (!role)
         return forbidden(`Insufficient permissions for book ${bookId}`);

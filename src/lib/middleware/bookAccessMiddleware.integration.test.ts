@@ -2,8 +2,13 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { Elysia } from "elysia";
 
-// Control what checkBookAccess sees: the access rows returned for a user/book
-let accessRows: { role: string }[] = [];
+// Control what checkBookAccess sees: every select (the book, then the caller's
+// grant) answers with these rows, so each row carries the book's workspace too
+let accessRows: { role: string; organizationId: string }[] = [];
+// The caller's live workspaces
+let memberOf: string[] = ["org-1"];
+
+const row = (role: string) => ({ role, organizationId: "org-1" });
 
 mock.module("lib/db/db", () => ({
   dbPool: {
@@ -18,7 +23,11 @@ mock.module("lib/db/db", () => ({
 mock.module("lib/auth", () => ({
   extractBearerToken: (h: string | null) =>
     h?.startsWith("Bearer ") ? h.slice(7) : null,
-  resolveUserFromToken: () => Promise.resolve({ id: "user-1" }),
+  resolveUserFromToken: () =>
+    Promise.resolve({
+      id: "user-1",
+      organizations: memberOf.map((id) => ({ id, roles: ["member"] })),
+    }),
 }));
 
 const { default: bookAccessMiddleware } = await import(
@@ -49,6 +58,7 @@ const call = (method: string, url: string, json?: unknown) =>
 describe("bookAccessMiddleware (mounted)", () => {
   beforeEach(() => {
     accessRows = [];
+    memberOf = ["org-1"];
   });
 
   test("blocks a book the user has no access to (guard must run)", async () => {
@@ -58,19 +68,26 @@ describe("bookAccessMiddleware (mounted)", () => {
   });
 
   test("allows a book the user can view", async () => {
-    accessRows = [{ role: "viewer" }];
+    accessRows = [row("viewer")];
     const res = await call("GET", "/api/thing?bookId=b1");
     expect(res.status).toBe(200);
   });
 
+  test("blocks a book whose workspace the user has left, though their grant remains", async () => {
+    accessRows = [row("owner")];
+    memberOf = ["org-2"];
+    const res = await call("GET", "/api/thing?bookId=b1");
+    expect(res.status).toBe(403);
+  });
+
   test("a write requires more than viewer", async () => {
-    accessRows = [{ role: "viewer" }];
+    accessRows = [row("viewer")];
     const res = await call("POST", "/api/thing?bookId=b1");
     expect(res.status).toBe(403);
   });
 
   test("a write is allowed for an editor", async () => {
-    accessRows = [{ role: "editor" }];
+    accessRows = [row("editor")];
     const res = await call("POST", "/api/thing?bookId=b1");
     expect(res.status).toBe(200);
   });
@@ -83,7 +100,7 @@ describe("bookAccessMiddleware (mounted)", () => {
   // The guard and the handler must agree on ONE bookId: authorizing the query
   // while the handler writes the body's let any caller write into another book
   test("rejects a body bookId that differs from the authorized query bookId", async () => {
-    accessRows = [{ role: "owner" }];
+    accessRows = [row("owner")];
     const res = await call("POST", "/api/thing?bookId=own", {
       bookId: "victim",
     });
@@ -91,13 +108,13 @@ describe("bookAccessMiddleware (mounted)", () => {
   });
 
   test("rejects a route bookId that differs from the query bookId", async () => {
-    accessRows = [{ role: "owner" }];
+    accessRows = [row("owner")];
     const res = await call("POST", "/api/books/victim/thing?bookId=own");
     expect(res.status).toBe(400);
   });
 
   test("rejects a route bookId that differs from the body bookId", async () => {
-    accessRows = [{ role: "owner" }];
+    accessRows = [row("owner")];
     const res = await call("POST", "/api/books/victim/thing", {
       bookId: "own",
     });
@@ -105,25 +122,25 @@ describe("bookAccessMiddleware (mounted)", () => {
   });
 
   test("rejects an empty query bookId paired with a body bookId", async () => {
-    accessRows = [{ role: "owner" }];
+    accessRows = [row("owner")];
     const res = await call("POST", "/api/thing?bookId=", { bookId: "victim" });
     expect(res.status).toBe(400);
   });
 
   test("rejects a repeated query bookId", async () => {
-    accessRows = [{ role: "owner" }];
+    accessRows = [row("owner")];
     const res = await call("GET", "/api/thing?bookId=own&bookId=victim");
     expect(res.status).toBe(400);
   });
 
   test("rejects a non-string body bookId", async () => {
-    accessRows = [{ role: "owner" }];
+    accessRows = [row("owner")];
     const res = await call("POST", "/api/thing", { bookId: ["own", "victim"] });
     expect(res.status).toBe(400);
   });
 
   test("allows matching query and body bookIds", async () => {
-    accessRows = [{ role: "editor" }];
+    accessRows = [row("editor")];
     const res = await call("POST", "/api/thing?bookId=b1", { bookId: "b1" });
     expect(res.status).toBe(200);
   });

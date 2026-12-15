@@ -7,6 +7,7 @@ import {
   resolveUserFromToken,
   resolveUserOrgIds,
 } from "lib/auth";
+import { listCallerBooks } from "lib/books/bookCustody";
 import { deleteBooks } from "lib/books/deleteBooks";
 import { dbPool } from "lib/db/db";
 import { accountTable, bookAccessTable, bookTable } from "lib/db/schema";
@@ -16,7 +17,10 @@ import {
   soleProprietorTemplate,
 } from "lib/db/templates";
 import { encryptToken } from "lib/encryption/tokenEncryption";
-import { authorizeBook } from "lib/middleware/bookAccess.middleware";
+import {
+  authorizeBook,
+  resolveCaller,
+} from "lib/middleware/bookAccess.middleware";
 import { toPublicBook } from "./bookSerialization";
 
 import type { InsertAccount } from "lib/db/schema";
@@ -80,35 +84,24 @@ const TEMPLATE_MAP: Record<string, AccountTemplate[]> = {
 const bookRoutes = new Elysia({ prefix: "/api/books" })
   .get("/", async ({ query, set, request }) => {
     const { organizationId } = query;
-    const actor = await getActor(request);
 
     if (!organizationId) {
       set.status = 400;
       return { error: "organizationId is required" };
     }
 
-    // Fetch book IDs the user has access to
-    const accessRecords = await dbPool
-      .select({ bookId: bookAccessTable.bookId })
-      .from(bookAccessTable)
-      .where(eq(bookAccessTable.userId, actor.id));
+    const caller = await resolveCaller(request);
 
-    const accessibleBookIds = accessRecords.map((r) => r.bookId);
+    // Only a current member of the workspace lists its books, and only the
+    // ones they may open (see listCallerBooks)
+    const books = caller ? await listCallerBooks(caller, organizationId) : null;
 
-    // If user has no book access, return empty list
-    if (accessibleBookIds.length === 0) {
-      return { books: [] };
+    if (!books) {
+      set.status = 403;
+      return { error: "Forbidden" };
     }
 
-    const books = await dbPool
-      .select()
-      .from(bookTable)
-      .where(eq(bookTable.organizationId, organizationId));
-
-    // Filter to only books the user has access to
-    const filteredBooks = books.filter((b) => accessibleBookIds.includes(b.id));
-
-    return { books: filteredBooks.map(toPublicBook) };
+    return { books: books.map(toPublicBook) };
   })
   .post(
     "/",

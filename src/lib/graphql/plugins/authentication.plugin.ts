@@ -6,12 +6,27 @@ import type { ResolveUserFn } from "@envelop/generic-auth";
 import type { GraphQLContext } from "lib/graphql/createGraphqlContext";
 
 /**
+ * A workspace the caller belongs to and their roles in it, as the identity
+ * provider reports them at request time
+ */
+export interface WorkspaceMembership {
+  id: string;
+  roles: string[];
+}
+
+/**
  * Observer type - represents the authenticated entity.
  */
 export interface Observer {
   id: string;
   email?: string;
   name?: string;
+  /**
+   * The caller's current workspaces, read live from the identity provider
+   * (userinfo), so a member who leaves a workspace drops out of it within the
+   * userinfo cache window
+   */
+  organizations: WorkspaceMembership[];
 }
 
 /**

@@ -5,7 +5,10 @@ import { AUTH_JWKS_URL } from "lib/config/env.config";
 import type { Observer } from "lib/graphql/plugins/authentication.plugin";
 
 // Re-export Observer for consumers of this module
-export type { Observer } from "lib/graphql/plugins/authentication.plugin";
+export type {
+  Observer,
+  WorkspaceMembership,
+} from "lib/graphql/plugins/authentication.plugin";
 
 // Gatekeeper (better-auth) issues OPAQUE access tokens, not JWTs, so verifying
 // them locally with jwtVerify always fails ("Invalid Compact JWS"). The correct
@@ -35,8 +38,8 @@ export const extractBearerToken = (
 
 // Short-lived cache of resolved users keyed by access token, so a burst of API
 // calls within one page load does not trigger a userinfo round-trip each time.
-// TTL is short because it gates authorization; a revoked token stops working
-// within the window
+// TTL is short because it gates authorization: a revoked token stops working,
+// and a member who leaves a workspace loses its books, within the window
 const USERINFO_CACHE_TTL_MS = 60_000;
 const USERINFO_CACHE_MAX = 1000;
 const userCache = new Map<string, { observer: Observer; expiresAt: number }>();
@@ -81,6 +84,12 @@ export const resolveUserFromToken = async (
       id: claims.sub as string,
       email: claims.email as string | undefined,
       name: (claims.name ?? claims.preferred_username) as string | undefined,
+      // Gatekeeper builds the organization claims from its member table on
+      // every userinfo call, so this is the caller's live membership
+      organizations: extractOrgClaims(claims).map((org) => ({
+        id: org.id,
+        roles: Array.isArray(org.roles) ? org.roles : [],
+      })),
     };
 
     // Bound the cache: on overflow drop the oldest-inserted entries
@@ -101,23 +110,15 @@ export const resolveUserFromToken = async (
 /**
  * Resolve the organization ids the caller is a member of, from the token's
  * Omni org claims. Used to authorize actions keyed on an organizationId (rather
- * than a bookId), e.g. creating a book into an organization. Returns [] when the
- * token cannot be resolved or carries no org claims
+ * than a bookId), e.g. creating a book into an organization. Shares the cached
+ * resolution of {@link resolveUserFromToken}. Returns [] when the token cannot
+ * be resolved or carries no org claims
  * @param accessToken - Bearer access token
  */
 export const resolveUserOrgIds = async (
   accessToken: string,
 ): Promise<string[]> => {
-  if (!AUTH_BASE_URL || !USERINFO_URL) return [];
+  const observer = await resolveUserFromToken(accessToken);
 
-  try {
-    const claims = await resolveAccessToken(accessToken, {
-      authBaseUrl: AUTH_BASE_URL,
-      userinfoUrl: USERINFO_URL,
-    });
-
-    return extractOrgClaims(claims).map((org) => org.id);
-  } catch {
-    return [];
-  }
+  return observer?.organizations.map((org) => org.id) ?? [];
 };

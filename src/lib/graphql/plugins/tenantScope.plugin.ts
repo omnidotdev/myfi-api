@@ -1,6 +1,5 @@
 import { GraphQLError } from "graphql";
 
-import { extractBearerToken, resolveUserOrgIds } from "lib/auth";
 import { extractScopeRequirements } from "lib/graphql/tenantScope";
 import { checkBookAccess } from "lib/middleware/bookAccess.middleware";
 
@@ -33,9 +32,15 @@ const tenantScopePlugin = {
   async onExecute(payload: OnExecutePayload) {
     const { args } = payload;
     const context = args.contextValue as GraphQLContext;
-    const userId = context.observer?.id;
+    const observer = context.observer;
 
-    if (!userId) return forbidden(payload, "Unauthorized");
+    if (!observer?.id) return forbidden(payload, "Unauthorized");
+
+    // The caller's live workspaces, resolved with the observer
+    const caller = {
+      id: observer.id,
+      organizations: observer.organizations ?? [],
+    };
 
     const req = extractScopeRequirements(
       args.document,
@@ -46,18 +51,13 @@ const tenantScopePlugin = {
     if ("error" in req) return forbidden(payload, req.error);
 
     for (const bookId of req.bookIds) {
-      const role = await checkBookAccess(userId, bookId, "viewer");
+      const role = await checkBookAccess(caller, bookId, "viewer");
       if (!role) return forbidden(payload, "Forbidden");
     }
 
-    if (req.organizationIds.length > 0) {
-      const token = extractBearerToken(
-        context.request.headers.get("authorization"),
-      );
-      const orgIds = token ? await resolveUserOrgIds(token) : [];
-      for (const orgId of req.organizationIds) {
-        if (!orgIds.includes(orgId)) return forbidden(payload, "Forbidden");
-      }
+    const orgIds = caller.organizations.map((org) => org.id);
+    for (const orgId of req.organizationIds) {
+      if (!orgIds.includes(orgId)) return forbidden(payload, "Forbidden");
     }
   },
 };
