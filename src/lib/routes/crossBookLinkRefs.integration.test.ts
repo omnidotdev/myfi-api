@@ -34,11 +34,19 @@ import { createTestDb } from "lib/test/realDb";
 import type { InsertAccount } from "lib/db/schema";
 import type { TestDb } from "lib/test/realDb";
 
+// Every caller belongs to every test workspace, so these tests exercise the
+// per-book grants rather than workspace membership
+const TEST_WORKSPACES = ["org_own", "org_second", "org_victim"].map((id) => ({
+  id,
+  roles: ["member"],
+}));
+
 // The bearer token IS the user id here, so each request names its caller
 mock.module("lib/auth", () => ({
   extractBearerToken: (h: string | null) =>
     h?.startsWith("Bearer ") ? h.slice(7) : null,
-  resolveUserFromToken: (token: string) => Promise.resolve({ id: token }),
+  resolveUserFromToken: (token: string) =>
+    Promise.resolve({ id: token, organizations: TEST_WORKSPACES }),
   resolveUserOrgIds: () => Promise.resolve([]),
 }));
 

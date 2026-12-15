@@ -15,7 +15,11 @@ const { checkBookAccess } = await import("./bookAccess.middleware");
 
 describe("checkBookAccess", () => {
   test("returns null when no access record exists", async () => {
-    const result = await checkBookAccess("user-1", "book-1", "viewer");
+    const result = await checkBookAccess(
+      { id: "user-1", organizations: [{ id: "org-1", roles: ["member"] }] },
+      "book-1",
+      "viewer",
+    );
     expect(result).toBeNull();
   });
 });

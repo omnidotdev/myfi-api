@@ -13,6 +13,7 @@ import { useGrafast } from "grafast/envelop";
 import accountExportRoutes from "lib/accountExport/accountExportRoutes";
 import bankDepositRoutes from "lib/banking/bankDepositRoutes";
 import billRoutes from "lib/billing/billRoutes";
+import startBookAccessSweep from "lib/books/bookAccessSweep";
 import generateBudgetTracking from "lib/budgets/budgetTracking";
 import bundleRoutes from "lib/bundles/bundleRoutes";
 import { runMonthlyClose } from "lib/close";
@@ -994,6 +995,7 @@ const stopSync = startScheduledSync();
 const stopClose = startScheduledClose();
 const stopRecurring = startScheduledRecurring();
 const stopRecurringInvoices = startScheduledRecurringInvoices();
+const stopBookAccessSweep = startBookAccessSweep();
 
 /**
  * Graceful shutdown handler.
@@ -1004,6 +1006,7 @@ const shutdown = async (signal: string) => {
   stopClose();
   stopRecurring();
   stopRecurringInvoices();
+  stopBookAccessSweep();
   app.stop();
   await pgPool.end();
   console.info("[Server] Shutdown complete");
