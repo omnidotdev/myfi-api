@@ -14,6 +14,7 @@ import { Elysia } from "elysia";
 import {
   accountTable,
   attachmentTable,
+  bookAccessTable,
   bookTable,
   connectedAccountTable,
   documentTable,
@@ -271,5 +272,123 @@ describe("POST /webhooks/idp organization.deleted", () => {
     expect((await post({ eventType: "organization.deleted" })).status).toBe(
       400,
     );
+  });
+});
+
+describe("POST /webhooks/idp member.removed", () => {
+  const MEMBER = "user-departed";
+  const STAYING = "user-staying";
+
+  const removed = (timestamp?: unknown) => ({
+    eventType: "member.removed",
+    organizationId: ORG,
+    userId: MEMBER,
+    ...(timestamp === undefined ? {} : { timestamp }),
+  });
+
+  const seedGrant = async (
+    organizationId: string,
+    userId: string,
+    createdAt: string,
+  ) => {
+    const [book] = await harness.db
+      .insert(bookTable)
+      .values({ organizationId, name: organizationId, type: "llc" })
+      .returning();
+    if (!book) throw new Error("book not seeded");
+    await harness.db
+      .insert(bookAccessTable)
+      .values({ bookId: book.id, userId, role: "owner", createdAt });
+    return book.id;
+  };
+
+  const grantsOf = async (userId: string) =>
+    (
+      await harness.db
+        .select({ bookId: bookAccessTable.bookId })
+        .from(bookAccessTable)
+        .where(eq(bookAccessTable.userId, userId))
+    )
+      .map((row) => row.bookId)
+      .sort();
+
+  beforeAll(async () => {
+    harness = await createTestDb();
+  });
+
+  afterAll(async () => {
+    await harness.client.close();
+  });
+
+  beforeEach(async () => {
+    await harness.db.delete(bookTable);
+  });
+
+  test("deletes the departed member's grants on the workspace's books, and nothing else", async () => {
+    await seedGrant(ORG, MEMBER, "2026-12-01T00:00:00.000Z");
+    const elsewhere = await seedGrant(
+      OTHER_ORG,
+      MEMBER,
+      "2026-12-01T00:00:00.000Z",
+    );
+    const colleague = await seedGrant(ORG, STAYING, "2026-12-01T00:00:00.000Z");
+
+    const res = await post(removed("2026-12-10T00:00:00.000Z"));
+
+    expect(res.status).toBe(200);
+    expect(await grantsOf(MEMBER)).toEqual([elsewhere]);
+    expect(await grantsOf(STAYING)).toEqual([colleague]);
+    // The books themselves stay with the workspace
+    expect(await harness.db.select().from(bookTable)).toHaveLength(3);
+  });
+
+  test("keeps a grant made after the removal, so a late event never undoes a rejoin", async () => {
+    await seedGrant(ORG, MEMBER, "2026-12-01T00:00:00.000Z");
+    const regranted = await seedGrant(ORG, MEMBER, "2026-12-12T00:00:00.000Z");
+
+    const res = await post(removed("2026-12-10T00:00:00.000Z"));
+
+    expect(res.status).toBe(200);
+    expect(await grantsOf(MEMBER)).toEqual([regranted]);
+  });
+
+  test("orders an event without a readable time at receipt", async () => {
+    await seedGrant(ORG, MEMBER, "2026-12-01T00:00:00.000Z");
+
+    const res = await post(removed("not a time"));
+
+    expect(res.status).toBe(200);
+    expect(await grantsOf(MEMBER)).toEqual([]);
+  });
+
+  test("is idempotent: a redelivery acks 200", async () => {
+    await seedGrant(ORG, MEMBER, "2026-12-01T00:00:00.000Z");
+    expect((await post(removed("2026-12-10T00:00:00.000Z"))).status).toBe(200);
+    expect((await post(removed("2026-12-10T00:00:00.000Z"))).status).toBe(200);
+    expect(await grantsOf(MEMBER)).toEqual([]);
+  });
+
+  test("rejects a removal without a user id (400) and deletes nothing", async () => {
+    await seedGrant(ORG, MEMBER, "2026-12-01T00:00:00.000Z");
+    const res = await post({
+      eventType: "member.removed",
+      organizationId: ORG,
+    });
+
+    expect(res.status).toBe(400);
+    expect(await grantsOf(MEMBER)).toHaveLength(1);
+  });
+
+  test("acks a role change without touching grants (roles are read live)", async () => {
+    await seedGrant(ORG, MEMBER, "2026-12-01T00:00:00.000Z");
+    const res = await post({
+      eventType: "member.role_changed",
+      organizationId: ORG,
+      userId: MEMBER,
+      timestamp: "2026-12-10T00:00:00.000Z",
+    });
+
+    expect(res.status).toBe(200);
+    expect(await grantsOf(MEMBER)).toHaveLength(1);
   });
 });

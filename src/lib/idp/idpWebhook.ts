@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 
 import { Elysia, t } from "elysia";
 
+import { removeDepartedMemberAccess } from "lib/books/bookCustody";
 import { deleteOrganizationBooks } from "lib/books/deleteBooks";
 import { IDP_WEBHOOK_SECRET } from "lib/config/env.config";
 
@@ -23,6 +24,20 @@ const verifySignature = (
   }
 };
 
+/** When an event says it happened, as ISO 8601, or null when it carries no readable time */
+const eventTime = (timestamp: unknown): string | null => {
+  const parsed =
+    typeof timestamp === "string" ? Date.parse(timestamp) : Number.NaN;
+  return Number.isNaN(parsed) ? null : new Date(parsed).toISOString();
+};
+
+/**
+ * Events acked without effect: membership and roles are read live from the
+ * identity provider on every request, so a join or a role change needs nothing
+ * stored here
+ */
+const IGNORED_EVENTS = new Set(["member.added", "member.role_changed"]);
+
 interface IdpWebhookDeps extends DeleteBooksDeps {
   /**
    * Shared secret Vortex signs identity events with, defaults to
@@ -38,12 +53,18 @@ interface IdpWebhookDeps extends DeleteBooksDeps {
  * Handles `organization.deleted`: every book the deleted workspace holds is
  * deleted with all of its data, after its bank and payroll connections are
  * revoked and its stored files deleted (see books/deleteBooks). The books are
- * the workspace's own records, kept on its behalf, so they go with it. Other
- * events are acked without effect.
+ * the workspace's own records, kept on its behalf, so they go with it.
+ *
+ * Handles `member.removed`: the departed member's grants on the workspace's
+ * books are deleted (see books/bookCustody), ordered by the event's own time
+ * so a grant made after they rejoined survives a late or replayed removal.
+ * Book access already requires live membership of the book's workspace, so
+ * this cleans up rather than revokes. A book left without an owner passes to
+ * the workspace's owners and admins. Other events are acked without effect.
  *
  * No secret is a 503, a missing or bad signature a 401, an unreadable body or
- * a missing organization id a 400, and a failed deletion a 500 so Vortex
- * retries it (the deletion is idempotent)
+ * a missing organization or user id a 400, and a failed deletion a 500 so
+ * Vortex retries it (both deletions are idempotent)
  */
 export const createIdpWebhook = ({
   webhookSecret = IDP_WEBHOOK_SECRET,
@@ -73,7 +94,12 @@ export const createIdpWebhook = ({
         return { error: "Invalid signature" };
       }
 
-      let event: { eventType?: unknown; organizationId?: unknown };
+      let event: {
+        eventType?: unknown;
+        organizationId?: unknown;
+        userId?: unknown;
+        timestamp?: unknown;
+      };
       try {
         event = JSON.parse(rawBody);
       } catch {
@@ -81,10 +107,14 @@ export const createIdpWebhook = ({
         return { error: "Invalid JSON" };
       }
 
-      if (event.eventType !== "organization.deleted") {
-        console.warn(
-          `[IDP Webhook] Unhandled event type: ${String(event.eventType)}`,
-        );
+      const isRemoval = event.eventType === "member.removed";
+
+      if (event.eventType !== "organization.deleted" && !isRemoval) {
+        if (!IGNORED_EVENTS.has(String(event.eventType))) {
+          console.warn(
+            `[IDP Webhook] Unhandled event type: ${String(event.eventType)}`,
+          );
+        }
         return { received: true };
       }
 
@@ -92,6 +122,44 @@ export const createIdpWebhook = ({
       if (typeof organizationId !== "string" || !organizationId) {
         set.status = 400;
         return { error: "Missing organizationId" };
+      }
+
+      if (isRemoval) {
+        const { userId } = event;
+        if (typeof userId !== "string" || !userId) {
+          set.status = 400;
+          return { error: "Missing userId" };
+        }
+
+        // Without a readable time, order the removal at receipt: that can only
+        // remove more, and a grant removed wrongly is restored by re-sharing
+        const stated = eventTime(event.timestamp);
+        if (!stated) {
+          console.warn(
+            "[IDP Webhook] member.removed without a readable time, ordered at receipt",
+          );
+        }
+        const removedBefore = stated ?? new Date().toISOString();
+
+        try {
+          const removed = await removeDepartedMemberAccess(
+            { organizationId, userId, removedBefore },
+            deps.db,
+          );
+          // biome-ignore lint/suspicious/noConsole: webhook observability
+          console.log(
+            `[IDP Webhook] member.removed for ${organizationId}: deleted ${removed} book grants of ${userId} made before ${removedBefore}`,
+          );
+        } catch (err) {
+          console.error(
+            `[IDP Webhook] member.removed for ${organizationId} failed`,
+            err,
+          );
+          set.status = 500;
+          return { error: "Internal Server Error" };
+        }
+
+        return { received: true };
       }
 
       try {
