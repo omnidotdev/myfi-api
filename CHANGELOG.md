@@ -1,5 +1,17 @@
 # @omnidotdev/myfi-api
 
+## 0.1.1
+
+### Patch Changes
+
+- [#37](https://github.com/omnidotdev/myfi-api/pull/37) [`9de2a00`](https://github.com/omnidotdev/myfi-api/commit/9de2a004fbd040df5ba2b4568c9301744eb8ff2f) Thanks [@coopbri](https://github.com/coopbri)! - Tighten access to your books. A request can now only act on the one book it names: a request that names different books in different places is refused, so no one can write into a book they were not given access to. Loans can only be edited, deleted or viewed by people with access to their book, clearing a reconciliation line only touches lines on that reconciliation's account, and the multi-book dashboard lists only the books shared with you. Records can no longer point at another book's accounts, customers, vendors, tax jurisdictions, items, projects, tags or vehicles (they are refused as not found). Who closed a period, reviewed a transaction, uploaded a file or linked a bank is now always the signed-in person. Bank connections over OFX only reach public https bank servers and give up after 30 seconds
+
+- [#41](https://github.com/omnidotdev/myfi-api/pull/41) [`ac36650`](https://github.com/omnidotdev/myfi-api/commit/ac3665070197a318f1c0f841bf299cbbbe5ab50a) Thanks [@coopbri](https://github.com/coopbri)! - Someone who leaves a workspace now loses its books straight away. Opening, listing or changing a book takes current membership of the workspace the book belongs to, so access shared with a person ends when they leave, even if their grant is still on record. Their grants on the workspace's books are also removed when the workspace reports them gone, and an hourly check removes any that were missed (it needs `AUTHZ_API_URL` and `AUTHZ_SERVICE_KEY`). A book whose only owner left is now owned by the workspace's owners and admins, so its records are never stranded; a book that still has an owner stays private to the people it was shared with
+
+- [#39](https://github.com/omnidotdev/myfi-api/pull/39) [`b5dbe0f`](https://github.com/omnidotdev/myfi-api/commit/b5dbe0ff78d6435e7c0284697e937e6290f08393) Thanks [@coopbri](https://github.com/coopbri)! - Security: dependency update. The GraphQL server now runs GraphQL Yoga 5, the version the API is built and tested against, instead of an older copy with an unpatched dependency advisory. Errors for malformed or invalid GraphQL requests now include an error code (`extensions.code`)
+
+- [#42](https://github.com/omnidotdev/myfi-api/pull/42) [`9b3b412`](https://github.com/omnidotdev/myfi-api/commit/9b3b41207f5bbaa48dc46700c9e1e0d87ed52bab) Thanks [@coopbri](https://github.com/coopbri)! - Connecting a bank by its OFX server address is now more strictly checked: the address must be a public https server name, and the connection goes only to the addresses that were checked.
+
 ## 0.1.0
 
 ### Minor Changes
