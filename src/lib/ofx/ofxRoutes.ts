@@ -1,3 +1,4 @@
+import { SafeFetchError } from "@omnidotdev/providers/net";
 import { eq } from "drizzle-orm";
 import { Elysia, t } from "elysia";
 
@@ -7,7 +8,6 @@ import { decryptToken, encryptToken } from "lib/encryption/tokenEncryption";
 import { importTransactions } from "lib/import";
 import { authorizeBook } from "lib/middleware/bookAccess.middleware";
 import { fetchOfxTransactions } from "./ofxClient";
-import { OfxUrlError } from "./ofxUrl";
 
 import type { OfxConnectionConfig } from "./ofxClient";
 
@@ -128,7 +128,7 @@ const ofxRoutes = new Elysia({ prefix: "/api/ofx" })
       try {
         transactions = await fetchOfxTransactions(config, ninetyDaysAgo);
       } catch (err) {
-        if (err instanceof OfxUrlError) {
+        if (err instanceof SafeFetchError) {
           set.status = 400;
           return { error: err.message };
         }
