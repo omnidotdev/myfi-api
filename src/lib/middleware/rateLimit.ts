@@ -1,7 +1,6 @@
-import { clientIp } from "@omnidotdev/providers/server";
+import { identityKey } from "@omnidotdev/providers/server";
 
 import { cachedVerifiedSubject, extractBearerToken } from "lib/auth";
-import { rateLimitAddress } from "./rateLimitAddress";
 
 /**
  * In-memory per-identity rate limiting for expensive REST endpoints.
@@ -120,10 +119,8 @@ const TRUSTED_PROXY_HOPS = 1;
  * Bucket key for a request: `user:<id>` when its bearer token has been
  * verified, otherwise `ip:<addr>` from the entry the edge wrote (an IPv6
  * client by its /64). A token is never decoded for an identity, so a forged
- * one cannot mint a fresh bucket per made-up subject
- *
- * TODO: switch to the providers `identityKey({ verifiedSubject })` once the
- * release with omnidotdev/providers#214 ships (same keys)
+ * one cannot mint a fresh bucket per made-up subject: only the subject the
+ * auth resolution cache verified reaches the providers `identityKey`
  */
 export const requestIdentityKey = (
   context: Pick<RateLimitContext, "request" | "server">,
@@ -134,16 +131,13 @@ export const requestIdentityKey = (
   const token = extractBearerToken(
     context.request.headers.get("authorization"),
   )?.trim();
-  const subject = token ? verifiedSubject(token) : null;
-  if (subject) return `user:${subject}`;
 
-  return `ip:${rateLimitAddress(
-    clientIp({
-      headers: context.request.headers,
-      socketIp: context.server?.requestIP?.(context.request)?.address,
-      trustedProxyHops: TRUSTED_PROXY_HOPS,
-    }),
-  )}`;
+  return identityKey({
+    headers: context.request.headers,
+    socketIp: context.server?.requestIP?.(context.request)?.address,
+    trustedProxyHops: TRUSTED_PROXY_HOPS,
+    verifiedSubject: token ? verifiedSubject(token) : null,
+  });
 };
 
 /**

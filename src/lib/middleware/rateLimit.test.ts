@@ -172,10 +172,52 @@ describe("requestIdentityKey", () => {
 
   test("counts an IPv6 client as its /64", () => {
     const keys = new Set(
-      ["2001:db8:abcd:12::1", "2001:db8:abcd:12:ffff::2"].map((ip) =>
+      [
+        "2001:db8:abcd:12::1",
+        "2001:db8:abcd:12:ffff::2",
+        "2001:DB8:ABCD:12:ffff:1:2:3",
+      ].map((ip) =>
         requestIdentityKey(ctx({ "x-forwarded-for": ip }), verifiedSubject),
       ),
     );
     expect([...keys]).toEqual(["ip:2001:db8:abcd:12::/64"]);
+  });
+
+  test("counts an IPv4 address written as IPv6 as the IPv4 address", () => {
+    const keys = new Set(
+      [
+        "::ffff:192.0.2.1",
+        "::FFFF:192.0.2.1",
+        "::ffff:c000:201",
+        "192.0.2.1",
+      ].map((ip) =>
+        requestIdentityKey(ctx({ "x-forwarded-for": ip }), verifiedSubject),
+      ),
+    );
+    expect([...keys]).toEqual(["ip:192.0.2.1"]);
+  });
+
+  test("falls back to the socket address with no x-forwarded-for", () => {
+    expect(
+      requestIdentityKey(
+        {
+          request: new Request("https://api.myfi.test/x"),
+          server: { requestIP: () => ({ address: "198.51.100.4" }) },
+        },
+        verifiedSubject,
+      ),
+    ).toBe("ip:198.51.100.4");
+  });
+
+  test("never keys a blank verified subject as a user", () => {
+    expect(
+      requestIdentityKey(
+        ctx({
+          authorization: `Bearer ${VERIFIED}`,
+          "x-forwarded-for": "203.0.113.9",
+        }),
+        () => "  ",
+      ),
+    ).toBe("ip:203.0.113.9");
   });
 });
