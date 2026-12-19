@@ -126,6 +126,20 @@ export const resolveUserFromToken = async (
 };
 
 /**
+ * Subject of an access token this process has already verified, for keying
+ * rate limits. Reads only the resolution cache, never the IDP: a token nobody
+ * has verified yet (including any forged one) has no subject here, and the
+ * caller keys on the client address instead
+ * @param accessToken - Raw access token (no scheme prefix)
+ * @returns The verified user id, or null
+ */
+export const cachedVerifiedSubject = (accessToken: string): string | null => {
+  const cached = userCache.get(accessToken);
+
+  return cached && cached.expiresAt > Date.now() ? cached.observer.id : null;
+};
+
+/**
  * Resolve the organization ids the caller is a member of, from the token's
  * Omni org claims. Used to authorize actions keyed on an organizationId (rather
  * than a bookId), e.g. creating a book into an organization. Shares the cached

@@ -1,4 +1,7 @@
-import { identityKey } from "@omnidotdev/providers/server";
+import { clientIp } from "@omnidotdev/providers/server";
+
+import { cachedVerifiedSubject, extractBearerToken } from "lib/auth";
+import { rateLimitAddress } from "./rateLimitAddress";
 
 /**
  * In-memory per-identity rate limiting for expensive REST endpoints.
@@ -99,15 +102,57 @@ type RateLimitContext = {
 type RateLimitHookOptions = RateLimiterOptions & {
   /** Namespace so different endpoints do not share a key bucket */
   name: string;
+  /**
+   * Verified subject of a bearer token, or null. Defaults to the auth
+   * resolution cache (never a network call)
+   */
+  verifiedSubject?: (accessToken: string) => string | null;
+};
+
+/**
+ * Trusted proxies that write `x-forwarded-for` before a request reaches the
+ * API: the Fractal edge, which replaces the header with the one client
+ * address it saw
+ */
+const TRUSTED_PROXY_HOPS = 1;
+
+/**
+ * Bucket key for a request: `user:<id>` when its bearer token has been
+ * verified, otherwise `ip:<addr>` from the entry the edge wrote (an IPv6
+ * client by its /64). A token is never decoded for an identity, so a forged
+ * one cannot mint a fresh bucket per made-up subject
+ *
+ * TODO: switch to the providers `identityKey({ verifiedSubject })` once the
+ * release with omnidotdev/providers#214 ships (same keys)
+ */
+export const requestIdentityKey = (
+  context: Pick<RateLimitContext, "request" | "server">,
+  verifiedSubject: (
+    accessToken: string,
+  ) => string | null = cachedVerifiedSubject,
+): string => {
+  const token = extractBearerToken(
+    context.request.headers.get("authorization"),
+  )?.trim();
+  const subject = token ? verifiedSubject(token) : null;
+  if (subject) return `user:${subject}`;
+
+  return `ip:${rateLimitAddress(
+    clientIp({
+      headers: context.request.headers,
+      socketIp: context.server?.requestIP?.(context.request)?.address,
+      trustedProxyHops: TRUSTED_PROXY_HOPS,
+    }),
+  )}`;
 };
 
 /**
  * Build an Elysia `beforeHandle` hook that rate-limits by caller identity.
  *
- * Requests are bucketed per identity via the shared providers identity key
- * (the Bearer token subject when present, otherwise the client IP from
- * `x-forwarded-for`/`x-real-ip`/socket), so callers behind one NAT do not share
- * a bucket. Over the limit, it short-circuits with a 429 and a `Retry-After`
+ * Requests are bucketed per identity (see `requestIdentityKey`): a caller
+ * whose token this process has verified keys on its user id, so callers
+ * behind one NAT do not share a bucket, and everyone else on the client
+ * address. Over the limit, it short-circuits with a 429 and a `Retry-After`
  * header and never reaches the handler. The message is generic and leaks no
  * internal detail.
  * @param options - Limiter window/max plus a `name` namespace
@@ -116,10 +161,7 @@ export const rateLimit = (options: RateLimitHookOptions) => {
   const limiter = createRateLimiter(options);
 
   return (context: RateLimitContext) => {
-    const id = identityKey({
-      headers: context.request.headers,
-      socketIp: context.server?.requestIP?.(context.request)?.address,
-    });
+    const id = requestIdentityKey(context, options.verifiedSubject);
 
     const decision = limiter.check(`${options.name}:${id}`);
 
