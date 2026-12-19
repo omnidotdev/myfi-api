@@ -35,6 +35,7 @@ mock.module("lib/auth", () => ({
   resolveUserFromToken: (token: string) =>
     Promise.resolve({ id: token, organizations: TEST_WORKSPACES }),
   resolveUserOrgIds: () => Promise.resolve([]),
+  cachedVerifiedSubject: () => null,
 }));
 
 // Uploads go to object storage; keep the bytes in memory for the test

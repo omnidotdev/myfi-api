@@ -28,6 +28,7 @@ mock.module("lib/auth", () => ({
       id: "user-1",
       organizations: memberOf.map((id) => ({ id, roles: ["member"] })),
     }),
+  cachedVerifiedSubject: () => null,
 }));
 
 const { default: bookAccessMiddleware } = await import(

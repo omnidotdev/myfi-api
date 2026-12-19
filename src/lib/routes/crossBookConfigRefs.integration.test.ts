@@ -38,6 +38,7 @@ mock.module("lib/auth", () => ({
   resolveUserFromToken: (token: string) =>
     Promise.resolve({ id: token, organizations: TEST_WORKSPACES }),
   resolveUserOrgIds: () => Promise.resolve([]),
+  cachedVerifiedSubject: () => null,
 }));
 
 const ATTACKER = "user-attacker";

@@ -38,6 +38,7 @@ mock.module("lib/auth", () => ({
     Promise.resolve({ id: token, organizations: workspaces[token] ?? [] }),
   resolveUserOrgIds: (token: string) =>
     Promise.resolve((workspaces[token] ?? []).map((org) => org.id)),
+  cachedVerifiedSubject: () => null,
 }));
 
 const member = (id: string, ...roles: string[]): WorkspaceMembership => ({

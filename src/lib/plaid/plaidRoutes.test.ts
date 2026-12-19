@@ -5,6 +5,7 @@ mock.module("lib/auth", () => ({
   extractBearerToken: (h: string | null) =>
     h?.startsWith("Bearer ") ? h.slice(7) : null,
   resolveUserFromToken: (token: string) => Promise.resolve({ id: token }),
+  cachedVerifiedSubject: () => null,
 }));
 
 const linkTokenCreate = mock(async (_request: unknown) => ({
