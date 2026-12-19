@@ -10,6 +10,18 @@ const SUB = "user-1";
 /** MyFi's own OAuth client */
 const MYFI_CLIENT_ID = "myfi-app-client";
 
+/** Gatekeeper signs with EdDSA (Ed25519), the only algorithm accepted */
+const keyPair = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, [
+  "sign",
+  "verify",
+])) as CryptoKeyPair;
+const publicJwk = {
+  ...(await crypto.subtle.exportKey("jwk", keyPair.publicKey)),
+  kid: "test-key",
+  alg: "EdDSA",
+  use: "sig",
+};
+
 const RS256 = {
   name: "RSASSA-PKCS1-v1_5",
   modulusLength: 2048,
@@ -17,13 +29,14 @@ const RS256 = {
   hash: "SHA-256",
 } as const;
 
-const keyPair = await crypto.subtle.generateKey(RS256, true, [
+/** An RSA key in the same key set, for a token signed with another algorithm */
+const rsaKeyPair = await crypto.subtle.generateKey(RS256, true, [
   "sign",
   "verify",
 ]);
-const publicJwk = {
-  ...(await crypto.subtle.exportKey("jwk", keyPair.publicKey)),
-  kid: "test-key",
+const rsaPublicJwk = {
+  ...(await crypto.subtle.exportKey("jwk", rsaKeyPair.publicKey)),
+  kid: "rsa-key",
   alg: "RS256",
   use: "sig",
 };
@@ -33,11 +46,21 @@ const base64url = (value: string | ArrayBuffer) =>
     typeof value === "string" ? value : new Uint8Array(value),
   ).toString("base64url");
 
-/** Sign a Gatekeeper-shaped JWT access token (pass `scope: undefined` for an ID token) */
-const signToken = async (claims: Record<string, unknown>) => {
+/**
+ * Sign a Gatekeeper-shaped JWT access token (pass `scope: undefined` for an ID
+ * token, `exp: undefined` for one with no expiry)
+ */
+const signToken = async (
+  claims: Record<string, unknown>,
+  { alg = "EdDSA" }: { alg?: "EdDSA" | "RS256" } = {},
+) => {
   const now = Math.floor(Date.now() / 1000);
   const header = base64url(
-    JSON.stringify({ alg: "RS256", kid: "test-key", typ: "JWT" }),
+    JSON.stringify({
+      alg,
+      kid: alg === "EdDSA" ? "test-key" : "rsa-key",
+      typ: "JWT",
+    }),
   );
   const payload = base64url(
     JSON.stringify({
@@ -51,8 +74,8 @@ const signToken = async (claims: Record<string, unknown>) => {
     }),
   );
   const signature = await crypto.subtle.sign(
-    RS256.name,
-    keyPair.privateKey,
+    alg === "EdDSA" ? "Ed25519" : RS256.name,
+    alg === "EdDSA" ? keyPair.privateKey : rsaKeyPair.privateKey,
     new TextEncoder().encode(`${header}.${payload}`),
   );
 
@@ -94,7 +117,9 @@ const fakeGatekeeper = (async (
 ) => {
   const url = input instanceof Request ? input.url : String(input);
 
-  if (url === JWKS_URL) return Response.json({ keys: [publicJwk] });
+  if (url === JWKS_URL) {
+    return Response.json({ keys: [publicJwk, rsaPublicJwk] });
+  }
 
   if (url === USERINFO_URL) {
     if (userinfoDown) return new Response(null, { status: 503 });
@@ -194,10 +219,40 @@ describe("REST auth middleware with the env-built verifier", () => {
   });
 
   test("logs, not refuses, a JWT for another API when the mode is unset", async () => {
+    warnSpy.mockClear();
+
     expect(
       (await requestMe(await foreignToken("https://api.keystone.omni.dev")))
         .status,
     ).toBe(200);
+
+    const warnings = warnSpy.mock.calls.map(([message]) => String(message));
+    expect(
+      warnings.some(
+        (message) =>
+          message.includes("INVALID_TOKEN_AUDIENCE") &&
+          message.includes("https://api.keystone.omni.dev"),
+      ),
+    ).toBe(true);
+  });
+
+  test("refuses a JWT with no expiry even when the mode is unset", async () => {
+    const token = await signToken({
+      aud: ["https://api.myfi.omni.dev", USERINFO_URL],
+      azp: MYFI_CLIENT_ID,
+      exp: undefined,
+    });
+
+    expect((await requestMe(token)).status).toBe(401);
+  });
+
+  test("refuses a JWT not signed with EdDSA even when the mode is unset", async () => {
+    const token = await signToken(
+      { aud: ["https://api.myfi.omni.dev", USERINFO_URL], azp: MYFI_CLIENT_ID },
+      { alg: "RS256" },
+    );
+
+    expect((await requestMe(token)).status).toBe(401);
   });
 
   test("answers 401 when the authorization header is missing", async () => {
