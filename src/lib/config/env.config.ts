@@ -8,8 +8,8 @@ export const {
   CORS_ALLOWED_ORIGINS,
   AUTH_JWKS_URL,
   // MyFi's own OAuth client ids (comma-separated). An opaque access token is
-  // accepted only when issued to one of them. Unset accepts opaque tokens from
-  // any client
+  // accepted only when issued to one of them. Unset, an opaque token from any
+  // client is accepted and logged in `log` mode and refused in `enforce` mode
   AUTH_CLIENT_IDS,
   // `enforce` refuses access tokens issued for other APIs or clients. `log`
   // (the default when unset) still accepts them and logs each one
