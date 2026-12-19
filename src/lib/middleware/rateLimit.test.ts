@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { createRateLimiter, rateLimit } from "./rateLimit";
+import { createRateLimiter, rateLimit, requestIdentityKey } from "./rateLimit";
 
 describe("createRateLimiter", () => {
   test("allows requests up to the max within a window", () => {
@@ -101,5 +101,81 @@ describe("rateLimit (Elysia hook)", () => {
     hook(a);
     expect(hook(b)).toBeUndefined();
     expect(b.set.status).toBeUndefined();
+  });
+});
+
+describe("requestIdentityKey", () => {
+  const ctx = (headers: Record<string, string>) => ({
+    request: new Request("https://api.myfi.test/x", { headers }),
+    server: null,
+  });
+
+  const VERIFIED = "verified-token";
+  const verifiedSubject = (token: string) =>
+    token === VERIFIED ? "user-123" : null;
+
+  test("keys a verified token on its user id", () => {
+    expect(
+      requestIdentityKey(
+        ctx({
+          authorization: `Bearer ${VERIFIED}`,
+          "x-forwarded-for": "203.0.113.5",
+        }),
+        verifiedSubject,
+      ),
+    ).toBe("user:user-123");
+  });
+
+  test("keys forged tokens with made-up subjects on one client address", () => {
+    const jwt = (sub: string) =>
+      [
+        Buffer.from(JSON.stringify({ alg: "none" })).toString("base64url"),
+        Buffer.from(JSON.stringify({ sub })).toString("base64url"),
+        "",
+      ].join(".");
+    const keys = new Set(
+      ["a", "b", "c"].map((sub) =>
+        requestIdentityKey(
+          ctx({
+            authorization: `Bearer ${jwt(sub)}`,
+            "x-forwarded-for": "198.51.100.2",
+          }),
+          verifiedSubject,
+        ),
+      ),
+    );
+    expect([...keys]).toEqual(["ip:198.51.100.2"]);
+  });
+
+  test("uses the cache only, so an unseen token keys on the address", () => {
+    expect(
+      requestIdentityKey(
+        ctx({
+          authorization: "Bearer never-verified",
+          "x-forwarded-for": "198.51.100.3",
+        }),
+      ),
+    ).toBe("ip:198.51.100.3");
+  });
+
+  test("reads the entry the edge wrote, not a forged left one or x-real-ip", () => {
+    expect(
+      requestIdentityKey(
+        ctx({
+          "x-forwarded-for": "6.6.6.6, 203.0.113.5",
+          "x-real-ip": "198.51.100.7",
+        }),
+        verifiedSubject,
+      ),
+    ).toBe("ip:203.0.113.5");
+  });
+
+  test("counts an IPv6 client as its /64", () => {
+    const keys = new Set(
+      ["2001:db8:abcd:12::1", "2001:db8:abcd:12:ffff::2"].map((ip) =>
+        requestIdentityKey(ctx({ "x-forwarded-for": ip }), verifiedSubject),
+      ),
+    );
+    expect([...keys]).toEqual(["ip:2001:db8:abcd:12::/64"]);
   });
 });
