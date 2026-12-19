@@ -7,6 +7,13 @@ export const {
   DATABASE_URL,
   CORS_ALLOWED_ORIGINS,
   AUTH_JWKS_URL,
+  // MyFi's own OAuth client ids (comma-separated). An opaque access token is
+  // accepted only when issued to one of them. Unset accepts opaque tokens from
+  // any client
+  AUTH_CLIENT_IDS,
+  // `enforce` refuses access tokens issued for other APIs or clients. `log`
+  // (the default when unset) still accepts them and logs each one
+  AUTH_AUDIENCE_MODE,
   // Unset uses the armor plugin default sized to the app's largest query
   GRAPHQL_MAX_COMPLEXITY_COST,
   PLAID_CLIENT_ID,
@@ -43,6 +50,19 @@ export const {
  */
 export const accountExportServiceKey = (): string | undefined =>
   process.env.ACCOUNT_EXPORT_SERVICE_KEY;
+
+const configuredAudience = (process.env.AUTH_AUDIENCE ?? "")
+  .split(",")
+  .map((entry) => entry.trim())
+  .filter((entry) => entry.length > 0);
+
+/**
+ * Audiences (comma-separated `AUTH_AUDIENCE`) a Gatekeeper JWT access token
+ * must carry. Unset or blank means this API's own URL
+ */
+export const AUTH_AUDIENCE = configuredAudience.length
+  ? configuredAudience
+  : ["https://api.myfi.omni.dev"];
 
 export const isDevEnv = NODE_ENV === "development",
   isProdEnv = NODE_ENV === "production";

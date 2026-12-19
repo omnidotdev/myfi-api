@@ -1,7 +1,17 @@
-import { extractOrgClaims, resolveAccessToken } from "@omnidotdev/providers";
+import {
+  createAccessTokenVerifier,
+  extractOrgClaims,
+  resolveAccessTokenMode,
+} from "@omnidotdev/providers";
 
-import { AUTH_JWKS_URL } from "lib/config/env.config";
+import {
+  AUTH_AUDIENCE,
+  AUTH_AUDIENCE_MODE,
+  AUTH_CLIENT_IDS,
+  AUTH_JWKS_URL,
+} from "lib/config/env.config";
 
+import type { AccessTokenVerifier } from "@omnidotdev/providers";
 import type { Observer } from "lib/graphql/plugins/authentication.plugin";
 
 // Re-export Observer for consumers of this module
@@ -10,15 +20,24 @@ export type {
   WorkspaceMembership,
 } from "lib/graphql/plugins/authentication.plugin";
 
-// Gatekeeper (better-auth) issues OPAQUE access tokens, not JWTs, so verifying
-// them locally with jwtVerify always fails ("Invalid Compact JWS"). The correct
-// check is the IDP userinfo endpoint: resolveAccessToken from
-// @omnidotdev/providers validates opaque tokens via userinfo (and JWT-format
-// tokens via JWKS), returning the user claims. The auth base URL is derived from
-// the configured JWKS URL so no extra env var is required
+// MyFi's Gatekeeper client gets OPAQUE access tokens, which only the IDP
+// userinfo endpoint can check. A JWT must also be signed by Gatekeeper and
+// minted for this API (`AUTH_AUDIENCE`), and an opaque token issued to MyFi's
+// own client (`AUTH_CLIENT_IDS`); in `log` mode (the default) a token failing
+// only those checks is still accepted and logged. Userinfo answers are cached
+// for 30 seconds, with a 5 minute grace while the identity provider is down.
+// The auth base URL is derived from the configured JWKS URL so no extra env var
+// is required
 const AUTH_BASE_URL = AUTH_JWKS_URL?.replace(/\/\.well-known\/jwks\.json$/, "");
-const USERINFO_URL = AUTH_BASE_URL
-  ? `${AUTH_BASE_URL}/oauth2/userinfo`
+
+const accessTokenVerifier = AUTH_BASE_URL
+  ? createAccessTokenVerifier({
+      authBaseUrl: AUTH_BASE_URL,
+      jwksUrl: AUTH_JWKS_URL,
+      audience: AUTH_AUDIENCE,
+      clientIds: AUTH_CLIENT_IDS,
+      mode: resolveAccessTokenMode(AUTH_AUDIENCE_MODE),
+    })
   : undefined;
 
 let authWarned = false;
@@ -52,12 +71,14 @@ const userCache = new Map<string, { observer: Observer; expiresAt: number }>();
  * @omnidotdev/providers. Results are cached briefly per token.
  *
  * @param accessToken - Raw access token (no scheme prefix).
+ * @param verifier - Access token verifier (defaults to the one built from env).
  * @returns The resolved Observer, or null if the token is invalid.
  */
 export const resolveUserFromToken = async (
   accessToken: string,
+  verifier: AccessTokenVerifier | undefined = accessTokenVerifier,
 ): Promise<Observer | null> => {
-  if (!AUTH_BASE_URL || !USERINFO_URL) {
+  if (!verifier) {
     if (!authWarned) {
       console.warn(
         "[Auth] AUTH_JWKS_URL is not configured; token verification is disabled",
@@ -73,10 +94,7 @@ export const resolveUserFromToken = async (
   if (cached && cached.expiresAt > now) return cached.observer;
 
   try {
-    const claims = await resolveAccessToken(accessToken, {
-      authBaseUrl: AUTH_BASE_URL,
-      userinfoUrl: USERINFO_URL,
-    });
+    const { claims } = await verifier.verify(accessToken);
 
     if (!claims.sub) return null;
 
