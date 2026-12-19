@@ -1,6 +1,15 @@
-import { extractOrgClaims, resolveAccessToken } from "@omnidotdev/providers";
+import { extractOrgClaims } from "@omnidotdev/providers";
 
-import { AUTH_JWKS_URL } from "lib/config/env.config";
+import {
+  createGatekeeperTokenResolver,
+  parseAudience,
+  parseAudienceMode,
+} from "lib/auth/accessToken";
+import {
+  AUTH_AUDIENCE,
+  AUTH_AUDIENCE_MODE,
+  AUTH_JWKS_URL,
+} from "lib/config/env.config";
 
 import type { Observer } from "lib/graphql/plugins/authentication.plugin";
 
@@ -10,15 +19,20 @@ export type {
   WorkspaceMembership,
 } from "lib/graphql/plugins/authentication.plugin";
 
-// Gatekeeper (better-auth) issues OPAQUE access tokens, not JWTs, so verifying
-// them locally with jwtVerify always fails ("Invalid Compact JWS"). The correct
-// check is the IDP userinfo endpoint: resolveAccessToken from
-// @omnidotdev/providers validates opaque tokens via userinfo (and JWT-format
-// tokens via JWKS), returning the user claims. The auth base URL is derived from
-// the configured JWKS URL so no extra env var is required
+// MyFi's Gatekeeper client gets OPAQUE access tokens, which only the IDP
+// userinfo endpoint can check. A JWT must also be signed by Gatekeeper and
+// minted for this API, so a token for another Omni API, or for a third-party
+// app approved for another product, is refused. The auth base URL is derived
+// from the configured JWKS URL so no extra env var is required
 const AUTH_BASE_URL = AUTH_JWKS_URL?.replace(/\/\.well-known\/jwks\.json$/, "");
-const USERINFO_URL = AUTH_BASE_URL
-  ? `${AUTH_BASE_URL}/oauth2/userinfo`
+
+const resolveClaims = AUTH_BASE_URL
+  ? createGatekeeperTokenResolver({
+      authBaseUrl: AUTH_BASE_URL,
+      jwksUrl: AUTH_JWKS_URL,
+      audience: parseAudience(AUTH_AUDIENCE, "https://api.myfi.omni.dev"),
+      mode: parseAudienceMode(AUTH_AUDIENCE_MODE),
+    })
   : undefined;
 
 let authWarned = false;
@@ -57,7 +71,7 @@ const userCache = new Map<string, { observer: Observer; expiresAt: number }>();
 export const resolveUserFromToken = async (
   accessToken: string,
 ): Promise<Observer | null> => {
-  if (!AUTH_BASE_URL || !USERINFO_URL) {
+  if (!resolveClaims) {
     if (!authWarned) {
       console.warn(
         "[Auth] AUTH_JWKS_URL is not configured; token verification is disabled",
@@ -73,10 +87,7 @@ export const resolveUserFromToken = async (
   if (cached && cached.expiresAt > now) return cached.observer;
 
   try {
-    const claims = await resolveAccessToken(accessToken, {
-      authBaseUrl: AUTH_BASE_URL,
-      userinfoUrl: USERINFO_URL,
-    });
+    const claims = await resolveClaims(accessToken);
 
     if (!claims.sub) return null;
 

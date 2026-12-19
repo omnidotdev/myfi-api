@@ -7,6 +7,12 @@ export const {
   DATABASE_URL,
   CORS_ALLOWED_ORIGINS,
   AUTH_JWKS_URL,
+  // Audiences (comma-separated) a Gatekeeper JWT access token must carry to be
+  // accepted. Unset or blank means this API's own URL, https://api.myfi.omni.dev
+  AUTH_AUDIENCE,
+  // `enforce` refuses a JWT minted for another audience. Anything else (the
+  // default, `log`) still accepts it and logs its audience
+  AUTH_AUDIENCE_MODE,
   // Unset uses the armor plugin default sized to the app's largest query
   GRAPHQL_MAX_COMPLEXITY_COST,
   PLAID_CLIENT_ID,
