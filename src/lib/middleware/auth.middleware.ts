@@ -18,7 +18,10 @@ class AuthenticationError extends Error {
  */
 const authMiddleware = new Elysia({ name: "auth-middleware" })
   .error({ AuthenticationError })
-  .onError(({ error, set }) => {
+  // Scoped like the derive below, so a refusal thrown while deriving the user
+  // answers 401 on the routes that use this middleware instead of falling
+  // through to the default 500
+  .onError({ as: "scoped" }, ({ error, set }) => {
     if (error instanceof AuthenticationError) {
       set.status = 401;
 

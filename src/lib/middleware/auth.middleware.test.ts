@@ -200,15 +200,23 @@ describe("REST auth middleware with the env-built verifier", () => {
     ).toBe(200);
   });
 
-  // A refusal surfaces as whatever error the middleware raises (its status
-  // handling is unchanged here), never as the route's answer
+  test("answers 401 when the authorization header is missing", async () => {
+    const res = await app.handle(new Request("http://myfi.test/me"));
+
+    expect(res.status).toBe(401);
+    expect(await res.json()).toMatchObject({ error: "Unauthorized" });
+  });
+
   test("refuses a request when userinfo is down and the token was never verified", async () => {
     userinfoDown = true;
     try {
       const res = await requestMe(opaqueToken(MYFI_CLIENT_ID));
 
-      expect(res.ok).toBe(false);
-      expect(await res.text()).toBe("Invalid or expired token");
+      expect(res.status).toBe(401);
+      expect(await res.json()).toMatchObject({
+        error: "Unauthorized",
+        message: "Invalid or expired token",
+      });
     } finally {
       userinfoDown = false;
     }
@@ -220,8 +228,11 @@ describe("REST auth middleware with the env-built verifier", () => {
 
     const res = await requestMe(token);
 
-    expect(res.ok).toBe(false);
-    expect(await res.text()).toBe("Invalid or expired token");
+    expect(res.status).toBe(401);
+    expect(await res.json()).toMatchObject({
+      error: "Unauthorized",
+      message: "Invalid or expired token",
+    });
   });
 });
 
