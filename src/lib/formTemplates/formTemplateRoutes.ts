@@ -3,6 +3,8 @@ import { Elysia, t } from "elysia";
 
 import { dbPool } from "lib/db/db";
 import { formTemplateTable } from "lib/db/schema";
+import describeError from "lib/logging/describeError";
+import publicMessage from "lib/logging/publicMessage";
 import { authorizeBook } from "lib/middleware/bookAccess.middleware";
 import { setDefaultFormTemplate } from "./setDefaultFormTemplate";
 
@@ -140,9 +142,16 @@ const formTemplateRoutes = new Elysia({ prefix: "/api/form-templates" })
         await setDefaultFormTemplate(body.bookId, params.id);
         return { success: true };
       } catch (err) {
-        const message = err instanceof Error ? err.message : "Failed";
-        set.status = /not found/i.test(message) ? 404 : 500;
-        return { error: message };
+        if (/not found/i.test(publicMessage(err, ""))) {
+          set.status = 404;
+          return { error: "Form template not found" };
+        }
+        console.error(
+          "[form-templates] set default failed:",
+          describeError(err),
+        );
+        set.status = 500;
+        return { error: "Could not set the default template" };
       }
     },
     {

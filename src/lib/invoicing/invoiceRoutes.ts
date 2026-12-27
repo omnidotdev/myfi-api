@@ -5,6 +5,7 @@ import { emitAudit } from "lib/audit";
 import { dbPool } from "lib/db/db";
 import { customerTable, invoiceLineTable, invoiceTable } from "lib/db/schema";
 import describeError from "lib/logging/describeError";
+import publicMessage from "lib/logging/publicMessage";
 import {
   MANTLE_MANAGED_MESSAGE,
   isMantleManaged,
@@ -110,7 +111,7 @@ const invoiceRoutes = new Elysia({ prefix: "/api/invoices" })
         set.status = 201;
         return result;
       } catch (err) {
-        const message = err instanceof Error ? err.message : "Create failed";
+        const message = publicMessage(err, "Create failed");
         if (isClientError(message)) {
           set.status = 400;
           return { error: message };
@@ -164,7 +165,7 @@ const invoiceRoutes = new Elysia({ prefix: "/api/invoices" })
         });
         return result;
       } catch (err) {
-        const message = err instanceof Error ? err.message : "Post failed";
+        const message = publicMessage(err, "Post failed");
         if (isClientError(message)) {
           set.status = /not found/i.test(message) ? 404 : 400;
           return { error: message };
@@ -211,7 +212,7 @@ const invoiceRoutes = new Elysia({ prefix: "/api/invoices" })
         });
         return result;
       } catch (err) {
-        const message = err instanceof Error ? err.message : "Payment failed";
+        const message = publicMessage(err, "Payment failed");
         if (isClientError(message)) {
           set.status = /not found/i.test(message) ? 404 : 400;
           return { error: message };
@@ -249,7 +250,7 @@ const invoiceRoutes = new Elysia({ prefix: "/api/invoices" })
         });
         return result;
       } catch (err) {
-        const message = err instanceof Error ? err.message : "Void failed";
+        const message = publicMessage(err, "Void failed");
         if (isClientError(message)) {
           set.status = /not found/i.test(message) ? 404 : 400;
           return { error: message };

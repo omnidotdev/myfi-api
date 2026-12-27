@@ -1,6 +1,8 @@
 import { Elysia, t } from "elysia";
 
 import { findForeignBookRef } from "lib/books/bookReferences";
+import describeError from "lib/logging/describeError";
+import publicMessage from "lib/logging/publicMessage";
 import {
   createAccountsForUnmatched,
   inferAccountType,
@@ -46,10 +48,7 @@ const migrationRoutes = new Elysia({ prefix: "/api/migration" })
       } catch (err) {
         set.status = 400;
         return {
-          error:
-            err instanceof Error
-              ? err.message
-              : "Could not parse the Trial Balance",
+          error: publicMessage(err, "Could not parse the Trial Balance"),
         };
       }
 
@@ -101,10 +100,7 @@ const migrationRoutes = new Elysia({ prefix: "/api/migration" })
       } catch (err) {
         set.status = 400;
         return {
-          error:
-            err instanceof Error
-              ? err.message
-              : "Could not parse the Trial Balance",
+          error: publicMessage(err, "Could not parse the Trial Balance"),
         };
       }
 
@@ -185,10 +181,11 @@ const migrationRoutes = new Elysia({ prefix: "/api/migration" })
         };
       } catch (err) {
         // e.g. the trial balance does not balance
-        set.status = 400;
-        return {
-          error: err instanceof Error ? err.message : "Import failed",
-        };
+        const message = publicMessage(err, "");
+        if (!message)
+          console.error("[migration] import failed:", describeError(err));
+        set.status = message ? 400 : 500;
+        return { error: message || "Import failed" };
       }
     },
     {

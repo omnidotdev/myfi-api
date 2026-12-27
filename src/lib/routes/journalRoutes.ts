@@ -11,6 +11,7 @@ import {
   journalLineTable,
 } from "lib/db/schema";
 import { validateJournalLines } from "lib/journal/validateEntry";
+import publicMessage from "lib/logging/publicMessage";
 import { authorizeBook } from "lib/middleware/bookAccess.middleware";
 
 import type { InsertJournalEntry } from "lib/db/schema";
@@ -84,7 +85,7 @@ const journalRoutes = new Elysia({ prefix: "/api/journal-entries" })
       } catch (err) {
         set.status = 400;
         return {
-          error: err instanceof Error ? err.message : "Invalid journal entry",
+          error: publicMessage(err, "Invalid journal entry"),
         };
       }
 
@@ -201,7 +202,7 @@ const journalRoutes = new Elysia({ prefix: "/api/journal-entries" })
         } catch (err) {
           set.status = 400;
           return {
-            error: err instanceof Error ? err.message : "Invalid journal entry",
+            error: publicMessage(err, "Invalid journal entry"),
           };
         }
 
@@ -309,7 +310,7 @@ const journalRoutes = new Elysia({ prefix: "/api/journal-entries" })
         } catch (err) {
           set.status = 400;
           return {
-            error: err instanceof Error ? err.message : "Invalid journal entry",
+            error: publicMessage(err, "Invalid journal entry"),
           };
         }
       }

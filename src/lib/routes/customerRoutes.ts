@@ -6,6 +6,7 @@ import { findForeignBookRef } from "lib/books/bookReferences";
 import { dbPool } from "lib/db/db";
 import { customerTable, invoiceTable } from "lib/db/schema";
 import describeError from "lib/logging/describeError";
+import publicMessage from "lib/logging/publicMessage";
 import { authorizeBook } from "lib/middleware/bookAccess.middleware";
 import generateCustomerStatement from "lib/reports/customerStatement";
 
@@ -233,9 +234,10 @@ const customerRoutes = new Elysia({ prefix: "/api/customers" })
           asOfDate,
         });
       } catch (err) {
-        if (err instanceof Error && /not found/i.test(err.message)) {
+        const message = publicMessage(err, "");
+        if (/not found/i.test(message)) {
           set.status = 404;
-          return { error: err.message };
+          return { error: message };
         }
         console.error("[customers] statement failed:", describeError(err));
         set.status = 500;

@@ -11,6 +11,7 @@ import {
   taxJurisdictionTable,
 } from "lib/db/schema";
 import describeError from "lib/logging/describeError";
+import publicMessage from "lib/logging/publicMessage";
 import { authorizeBook } from "lib/middleware/bookAccess.middleware";
 import { recordSalesTaxPayment } from "lib/tax/recordSalesTaxPayment";
 
@@ -253,7 +254,7 @@ const taxJurisdictionRoutes = new Elysia({
         });
         return result;
       } catch (err) {
-        const message = err instanceof Error ? err.message : "Payment failed";
+        const message = publicMessage(err, "Payment failed");
         if (/positive|not found|closed period/i.test(message)) {
           set.status = /not found/i.test(message) ? 404 : 400;
           return { error: message };

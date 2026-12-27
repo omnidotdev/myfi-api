@@ -3,6 +3,7 @@ import { Elysia, t } from "elysia";
 
 import { dbPool } from "lib/db/db";
 import { cryptoAssetTable } from "lib/db/schema";
+import describeError from "lib/logging/describeError";
 import { authorizeBook } from "lib/middleware/bookAccess.middleware";
 import { rateLimit } from "lib/middleware/rateLimit";
 import { fetchHistoricalPrice, fetchPrices } from "./priceService";
@@ -33,10 +34,10 @@ const cryptoRoutes = new Elysia({ prefix: "/api/crypto" })
         const prices = await fetchPrices(coins);
         return { prices };
       } catch (err) {
+        console.error("[crypto] fetching prices failed:", describeError(err));
         set.status = 502;
         return {
           error: "Failed to fetch prices from CoinGecko",
-          details: err instanceof Error ? err.message : String(err),
         };
       }
     },
@@ -68,10 +69,13 @@ const cryptoRoutes = new Elysia({ prefix: "/api/crypto" })
         const price = await fetchHistoricalPrice(coin, date);
         return { price };
       } catch (err) {
+        console.error(
+          "[crypto] fetching historical price failed:",
+          describeError(err),
+        );
         set.status = 502;
         return {
           error: "Failed to fetch historical price from CoinGecko",
-          details: err instanceof Error ? err.message : String(err),
         };
       }
     },

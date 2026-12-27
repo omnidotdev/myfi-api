@@ -7,6 +7,7 @@ import { findForeignBookRef } from "lib/books/bookReferences";
 import { dbPool } from "lib/db/db";
 import { accountTable } from "lib/db/schema";
 import describeError from "lib/logging/describeError";
+import publicMessage from "lib/logging/publicMessage";
 import { authorizeBook } from "lib/middleware/bookAccess.middleware";
 
 import type { InsertAccount } from "lib/db/schema";
@@ -279,7 +280,7 @@ const accountRoutes = new Elysia({ prefix: "/api/accounts" })
         });
         return result;
       } catch (err) {
-        const message = err instanceof Error ? err.message : "Transfer failed";
+        const message = publicMessage(err, "Transfer failed");
         if (
           /positive|same account|belong to this book|closed period/i.test(
             message,

@@ -2,6 +2,7 @@ import { Elysia, t } from "elysia";
 
 import { emitAudit } from "lib/audit";
 import describeError from "lib/logging/describeError";
+import publicMessage from "lib/logging/publicMessage";
 import { authorizeBook } from "lib/middleware/bookAccess.middleware";
 import { materializeRecurringInvoices } from "./materializeRecurringInvoices";
 import {
@@ -98,7 +99,7 @@ const recurringInvoiceRoutes = new Elysia({
         });
         return { recurringInvoice: template, lines };
       } catch (err) {
-        const message = err instanceof Error ? err.message : "Create failed";
+        const message = publicMessage(err, "Create failed");
         if (isClientError(message)) {
           set.status = 400;
           return { error: message };
@@ -146,7 +147,7 @@ const recurringInvoiceRoutes = new Elysia({
         }
         return { recurringInvoice: updated.template, lines: updated.lines };
       } catch (err) {
-        const message = err instanceof Error ? err.message : "Update failed";
+        const message = publicMessage(err, "Update failed");
         if (isClientError(message)) {
           set.status = 400;
           return { error: message };

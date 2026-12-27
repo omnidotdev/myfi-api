@@ -6,6 +6,7 @@ import { emitAudit } from "lib/audit";
 import { dbPool } from "lib/db/db";
 import { accountingPeriodTable, reconciliationQueueTable } from "lib/db/schema";
 import describeError from "lib/logging/describeError";
+import publicMessage from "lib/logging/publicMessage";
 import { resolveCallerId } from "lib/middleware/bookAccess.middleware";
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -198,8 +199,7 @@ const periodRoutes = new Elysia({ prefix: "/api/periods" })
         });
         return result;
       } catch (err) {
-        const message =
-          err instanceof Error ? err.message : "Revaluation failed";
+        const message = publicMessage(err, "Revaluation failed");
         if (/not found|account exists/i.test(message)) {
           set.status = /not found/i.test(message) ? 404 : 400;
           return { error: message };

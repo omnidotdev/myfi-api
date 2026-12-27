@@ -4,6 +4,7 @@ import { Elysia, t } from "elysia";
 import { dbPool } from "lib/db/db";
 import { billLineTable, billTable, vendorTable } from "lib/db/schema";
 import describeError from "lib/logging/describeError";
+import publicMessage from "lib/logging/publicMessage";
 import { createBillDraft } from "./createBillDraft";
 import { payBillsBatch } from "./payBillsBatch";
 import { postBill } from "./postBill";
@@ -95,7 +96,7 @@ const billRoutes = new Elysia({ prefix: "/api/bills" })
         set.status = 201;
         return result;
       } catch (err) {
-        const message = err instanceof Error ? err.message : "Create failed";
+        const message = publicMessage(err, "Create failed");
         if (isClientError(message)) {
           set.status = 400;
           return { error: message };
@@ -134,7 +135,7 @@ const billRoutes = new Elysia({ prefix: "/api/bills" })
       try {
         return await postBill(params.id, body.bookId);
       } catch (err) {
-        const message = err instanceof Error ? err.message : "Post failed";
+        const message = publicMessage(err, "Post failed");
         if (isClientError(message)) {
           set.status = isMissingRecord(message) ? 404 : 400;
           return { error: message };
@@ -168,7 +169,7 @@ const billRoutes = new Elysia({ prefix: "/api/bills" })
           reference: body.reference,
         });
       } catch (err) {
-        const message = err instanceof Error ? err.message : "Payment failed";
+        const message = publicMessage(err, "Payment failed");
         if (isClientError(message)) {
           set.status = /not found/i.test(message) ? 404 : 400;
           return { error: message };
@@ -197,7 +198,7 @@ const billRoutes = new Elysia({ prefix: "/api/bills" })
       try {
         return await voidBill(params.id, body.bookId);
       } catch (err) {
-        const message = err instanceof Error ? err.message : "Void failed";
+        const message = publicMessage(err, "Void failed");
         if (isClientError(message)) {
           set.status = /not found/i.test(message) ? 404 : 400;
           return { error: message };
@@ -228,7 +229,7 @@ const billRoutes = new Elysia({ prefix: "/api/bills" })
           payments: body.payments,
         });
       } catch (err) {
-        const message = err instanceof Error ? err.message : "Batch pay failed";
+        const message = publicMessage(err, "Batch pay failed");
         if (
           isClientError(message) ||
           /at least one bill|more than once/i.test(message)

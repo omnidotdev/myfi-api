@@ -6,6 +6,7 @@ import { dbPool } from "lib/db/db";
 import { connectedAccountTable } from "lib/db/schema";
 import { decryptToken, encryptToken } from "lib/encryption/tokenEncryption";
 import { importTransactions } from "lib/import";
+import publicMessage from "lib/logging/publicMessage";
 import { authorizeBook } from "lib/middleware/bookAccess.middleware";
 import { fetchOfxTransactions } from "./ofxClient";
 
@@ -51,7 +52,7 @@ const ofxRoutes = new Elysia({ prefix: "/api/ofx" })
       } catch (err) {
         set.status = 400;
         return {
-          error: `Connection test failed: ${err instanceof Error ? err.message : "Unknown error"}`,
+          error: `Connection test failed: ${err instanceof SafeFetchError ? err.message : publicMessage(err, "Unknown error")}`,
         };
       }
 

@@ -5,6 +5,7 @@ import { findForeignBookRef } from "lib/books/bookReferences";
 import { dbPool } from "lib/db/db";
 import { inventoryItemTable, inventoryTransactionTable } from "lib/db/schema";
 import describeError from "lib/logging/describeError";
+import publicMessage from "lib/logging/publicMessage";
 import {
   MANTLE_MANAGED_MESSAGE,
   isMantleManaged,
@@ -88,7 +89,7 @@ const inventoryRoutes = new Elysia({ prefix: "/api/inventory-items" })
       } catch (err) {
         set.status = 400;
         return {
-          error: err instanceof Error ? err.message : "Invalid item accounts",
+          error: publicMessage(err, "Invalid item accounts"),
         };
       }
       // Every account the item posts to must belong to the item's own book
@@ -206,7 +207,7 @@ const inventoryRoutes = new Elysia({ prefix: "/api/inventory-items" })
           note: body.note,
         });
       } catch (err) {
-        const message = err instanceof Error ? err.message : "Receive failed";
+        const message = publicMessage(err, "Receive failed");
         if (isClientError(message)) {
           set.status = /not found/i.test(message) ? 404 : 400;
           return { error: message };
@@ -248,7 +249,7 @@ const inventoryRoutes = new Elysia({ prefix: "/api/inventory-items" })
           note: body.note,
         });
       } catch (err) {
-        const message = err instanceof Error ? err.message : "Sale failed";
+        const message = publicMessage(err, "Sale failed");
         if (isClientError(message)) {
           set.status = /not found/i.test(message) ? 404 : 400;
           return { error: message };
@@ -289,8 +290,7 @@ const inventoryRoutes = new Elysia({ prefix: "/api/inventory-items" })
           note: body.note,
         });
       } catch (err) {
-        const message =
-          err instanceof Error ? err.message : "Adjustment failed";
+        const message = publicMessage(err, "Adjustment failed");
         if (/not found|negative|closed period/i.test(message)) {
           set.status = /not found/i.test(message) ? 404 : 400;
           return { error: message };

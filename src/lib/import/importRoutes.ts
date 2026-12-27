@@ -1,5 +1,6 @@
 import { Elysia, t } from "elysia";
 
+import publicMessage from "lib/logging/publicMessage";
 import { importTransactions } from "./importTransactions";
 import parseCsv from "./parseCsv";
 import parseOfx from "./parseOfx";
@@ -54,7 +55,7 @@ const importRoutes = new Elysia({ prefix: "/api/import" })
       } catch (err) {
         set.status = 400;
         return {
-          error: err instanceof Error ? err.message : "Failed to parse file",
+          error: publicMessage(err, "Failed to parse file"),
         };
       }
 
@@ -106,7 +107,7 @@ const importRoutes = new Elysia({ prefix: "/api/import" })
       } catch (err) {
         set.status = 400;
         return {
-          error: err instanceof Error ? err.message : "Failed to parse file",
+          error: publicMessage(err, "Failed to parse file"),
         };
       }
     },

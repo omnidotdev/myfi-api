@@ -9,6 +9,7 @@ import {
   invoiceTable,
 } from "lib/db/schema";
 import describeError from "lib/logging/describeError";
+import publicMessage from "lib/logging/publicMessage";
 import { createBankDeposit } from "./createBankDeposit";
 import { voidBankDeposit } from "./voidBankDeposit";
 
@@ -100,7 +101,7 @@ const bankDepositRoutes = new Elysia({ prefix: "/api/bank-deposits" })
           memo: body.memo,
         });
       } catch (err) {
-        const message = err instanceof Error ? err.message : "Deposit failed";
+        const message = publicMessage(err, "Deposit failed");
         if (isClientError(message)) {
           set.status = /not found/i.test(message) ? 404 : 400;
           return { error: message };
@@ -126,7 +127,7 @@ const bankDepositRoutes = new Elysia({ prefix: "/api/bank-deposits" })
       try {
         return await voidBankDeposit(params.id, body.bookId);
       } catch (err) {
-        const message = err instanceof Error ? err.message : "Void failed";
+        const message = publicMessage(err, "Void failed");
         if (isClientError(message)) {
           set.status = /not found/i.test(message) ? 404 : 400;
           return { error: message };
