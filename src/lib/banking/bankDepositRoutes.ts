@@ -8,7 +8,7 @@ import {
   invoicePaymentTable,
   invoiceTable,
 } from "lib/db/schema";
-import { logSafeError } from "lib/logging/logSafeError";
+import describeError from "lib/logging/describeError";
 import { createBankDeposit } from "./createBankDeposit";
 import { voidBankDeposit } from "./voidBankDeposit";
 
@@ -105,7 +105,7 @@ const bankDepositRoutes = new Elysia({ prefix: "/api/bank-deposits" })
           set.status = /not found/i.test(message) ? 404 : 400;
           return { error: message };
         }
-        console.error("[bank-deposit] create failed:", logSafeError(err));
+        console.error("[bank-deposit] create failed:", describeError(err));
         set.status = 500;
         return { error: "Could not record the deposit" };
       }
@@ -131,7 +131,7 @@ const bankDepositRoutes = new Elysia({ prefix: "/api/bank-deposits" })
           set.status = /not found/i.test(message) ? 404 : 400;
           return { error: message };
         }
-        console.error("[bank-deposit] void failed:", logSafeError(err));
+        console.error("[bank-deposit] void failed:", describeError(err));
         set.status = 500;
         return { error: "Could not void the deposit" };
       }

@@ -8,6 +8,7 @@ import {
   journalEntryTable,
   journalLineTable,
 } from "lib/db/schema";
+import namedError from "lib/logging/namedError";
 
 import type { InferInsertModel } from "drizzle-orm";
 
@@ -63,7 +64,7 @@ export const voidBill = async (
 
   const voidDate = new Date().toISOString().slice(0, 10);
   if (await isPeriodLocked(bookId, voidDate)) {
-    throw new Error("Cannot void into a closed period");
+    throw namedError("PeriodClosed", "Cannot void into a closed period");
   }
 
   const originalLines = await dbPool

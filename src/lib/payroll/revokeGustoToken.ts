@@ -1,5 +1,6 @@
 import { GUSTO_CLIENT_ID, GUSTO_CLIENT_SECRET } from "lib/config/env.config";
 import { decryptToken } from "lib/encryption/tokenEncryption";
+import describeError from "lib/logging/describeError";
 
 const BASE_URL = "https://api.gusto.com";
 
@@ -36,7 +37,7 @@ export const revokeGustoToken = async (
   } catch (err) {
     console.warn(
       "[gusto] token revoke failed; the token may remain valid:",
-      err instanceof Error ? err.message : err,
+      describeError(err),
     );
     return false;
   }

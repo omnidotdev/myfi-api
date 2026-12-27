@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 
 import { dbPool } from "lib/db/db";
 import { connectedAccountTable, payrollConnectionTable } from "lib/db/schema";
-import { logSafeError } from "lib/logging/logSafeError";
+import describeError from "lib/logging/describeError";
 import { syncPayroll } from "lib/payroll";
 import syncTransactions from "./syncTransactions";
 
@@ -29,7 +29,7 @@ const syncAllAccounts = async () => {
       errors++;
       console.error(
         `[ScheduledSync] Failed to sync account ${account.id}:`,
-        logSafeError(err),
+        describeError(err),
       );
     }
   }
@@ -66,7 +66,7 @@ const syncAllAccounts = async () => {
       errors++;
       console.error(
         `[ScheduledSync] Failed to sync OFX account ${account.id}:`,
-        logSafeError(err),
+        describeError(err),
       );
     }
   }
@@ -85,7 +85,7 @@ const syncAllAccounts = async () => {
       errors++;
       console.error(
         `[ScheduledSync] Failed to sync payroll ${connection.id}:`,
-        logSafeError(err),
+        describeError(err),
       );
     }
   }
@@ -100,11 +100,15 @@ const syncAllAccounts = async () => {
 const startScheduledSync = (intervalMs = 6 * 60 * 60 * 1000) => {
   // Run once on startup after a short delay
   const startupDelay = setTimeout(() => {
-    syncAllAccounts().catch((err) => console.error(logSafeError(err)));
+    syncAllAccounts().catch((err) =>
+      console.error("[ScheduledSync] Failed:", describeError(err)),
+    );
   }, 10_000);
 
   const interval = setInterval(() => {
-    syncAllAccounts().catch((err) => console.error(logSafeError(err)));
+    syncAllAccounts().catch((err) =>
+      console.error("[ScheduledSync] Failed:", describeError(err)),
+    );
   }, intervalMs);
 
   return () => {

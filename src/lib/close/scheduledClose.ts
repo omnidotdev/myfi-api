@@ -1,4 +1,4 @@
-import { logSafeError } from "lib/logging/logSafeError";
+import describeError from "lib/logging/describeError";
 import runMonthlyClose from "./monthlyClose";
 
 /**
@@ -32,7 +32,7 @@ const startScheduledClose = () => {
         }
       }
     } catch (err) {
-      console.error("[ScheduledClose] Failed:", logSafeError(err));
+      console.error("[ScheduledClose] Failed:", describeError(err));
     }
   };
 

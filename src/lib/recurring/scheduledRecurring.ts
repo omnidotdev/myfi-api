@@ -1,4 +1,4 @@
-import { logSafeError } from "lib/logging/logSafeError";
+import describeError from "lib/logging/describeError";
 import { runDueRecurring } from "./materializeRecurring";
 
 /**
@@ -20,7 +20,7 @@ const startScheduledRecurring = () => {
         );
       }
     } catch (err) {
-      console.error("[ScheduledRecurring] Failed:", logSafeError(err));
+      console.error("[ScheduledRecurring] Failed:", describeError(err));
     }
   };
 

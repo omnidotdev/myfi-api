@@ -1,4 +1,5 @@
 import { getAuditActor } from "lib/audit/auditContext";
+import describeError from "lib/logging/describeError";
 import { events } from "lib/providers";
 
 type AuditActor = {
@@ -51,7 +52,7 @@ const emitAudit = (event: AuditEvent): void => {
       },
     })
     .catch((err) => {
-      console.warn("[Audit] Failed to emit event:", err);
+      console.warn("[Audit] Failed to emit event:", describeError(err));
     });
 };
 

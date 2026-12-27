@@ -19,6 +19,7 @@ import {
   fromUnits,
   toUnits,
 } from "lib/invoicing/invoicePosting";
+import namedError from "lib/logging/namedError";
 import { buildBillPostings } from "./billPosting";
 
 import type { InferInsertModel } from "drizzle-orm";
@@ -72,7 +73,7 @@ export const postBill = async (
   // Posting writes an AP/expense entry dated at the bill date, so refuse a
   // closed period just like manual journal entries
   if (await isPeriodLocked(bookId, bill.billDate)) {
-    throw new Error("Cannot post a bill into a closed period");
+    throw namedError("PeriodClosed", "Cannot post a bill into a closed period");
   }
 
   const lineRows = await dbPool

@@ -23,6 +23,7 @@ import {
   fromUnits,
   toUnits,
 } from "lib/invoicing/invoicePosting";
+import namedError from "lib/logging/namedError";
 
 import type { InferInsertModel } from "drizzle-orm";
 import type { PricedLine } from "lib/invoicing/invoicePosting";
@@ -76,7 +77,10 @@ export const postCreditMemo = async (
   }
 
   if (await isPeriodLocked(bookId, memo.date)) {
-    throw new Error("Cannot post a credit memo into a closed period");
+    throw namedError(
+      "PeriodClosed",
+      "Cannot post a credit memo into a closed period",
+    );
   }
 
   // Lines joined to their tax jurisdiction for the rate and payable account.

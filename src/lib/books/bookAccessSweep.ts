@@ -4,6 +4,7 @@ import { removeDepartedMemberAccess } from "lib/books/bookCustody";
 import { AUTHZ_API_URL, AUTHZ_SERVICE_KEY } from "lib/config/env.config";
 import { dbPool } from "lib/db/db";
 import { bookAccessTable, bookTable } from "lib/db/schema";
+import describeError from "lib/logging/describeError";
 
 /**
  * Whether a user is still a member of a workspace: true or false when the
@@ -168,7 +169,9 @@ const startBookAccessSweep = (
           `[BookAccessSweep] Complete: ${result.checked} checked, ${result.departed} departed, ${result.removed} grants removed, ${result.unknown} unknown`,
         );
       })
-      .catch((err) => console.error("[BookAccessSweep] Failed:", err));
+      .catch((err) =>
+        console.error("[BookAccessSweep] Failed:", describeError(err)),
+      );
 
   // Run once shortly after startup, then hourly
   const startupDelay = setTimeout(run, 60_000);

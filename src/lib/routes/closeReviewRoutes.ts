@@ -1,6 +1,6 @@
 import { Elysia, t } from "elysia";
 
-import { logSafeError } from "lib/logging/logSafeError";
+import describeError from "lib/logging/describeError";
 import { runCloseReview } from "lib/review/closeReview";
 
 /**
@@ -27,7 +27,7 @@ const closeReviewRoutes = new Elysia({ prefix: "/api/close" }).get(
     try {
       return await runCloseReview(bookId, year, month);
     } catch (err) {
-      console.error("[close-review] failed:", logSafeError(err));
+      console.error("[close-review] failed:", describeError(err));
       set.status = 500;
       return { error: "Could not run the close review" };
     }

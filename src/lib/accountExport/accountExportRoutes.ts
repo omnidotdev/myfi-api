@@ -6,7 +6,7 @@ import {
   exportUserRecords,
 } from "lib/accountExport/buildAccountExport";
 import { accountExportServiceKey } from "lib/config/env.config";
-import { logSafeError } from "lib/logging/logSafeError";
+import describeError from "lib/logging/describeError";
 
 import type { dbPool } from "lib/db/db";
 
@@ -33,7 +33,7 @@ const streamChunks = (chunks: AsyncGenerator<string>) => {
       } catch (error) {
         console.error(
           "[account export] export failed mid-stream:",
-          logSafeError(error),
+          describeError(error),
         );
         controller.error(new Error("Account export failed"));
       }
@@ -96,7 +96,7 @@ export const createAccountExportRoutes = ({
       try {
         user = await exportUserRecords(userId, db);
       } catch (error) {
-        console.error("[account export] export failed:", logSafeError(error));
+        console.error("[account export] export failed:", describeError(error));
         set.status = 500;
         return { error: "Account export failed, try again later" };
       }

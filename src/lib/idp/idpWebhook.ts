@@ -5,7 +5,7 @@ import { Elysia, t } from "elysia";
 import { removeDepartedMemberAccess } from "lib/books/bookCustody";
 import { deleteOrganizationBooks } from "lib/books/deleteBooks";
 import { IDP_WEBHOOK_SECRET } from "lib/config/env.config";
-import { logSafeError } from "lib/logging/logSafeError";
+import describeError from "lib/logging/describeError";
 
 import type { DeleteBooksDeps } from "lib/books/deleteBooks";
 
@@ -154,7 +154,7 @@ export const createIdpWebhook = ({
         } catch (err) {
           console.error(
             `[IDP Webhook] member.removed for ${organizationId} failed`,
-            err,
+            describeError(err),
           );
           set.status = 500;
           return { error: "Internal Server Error" };
@@ -172,7 +172,7 @@ export const createIdpWebhook = ({
       } catch (err) {
         console.error(
           `[IDP Webhook] organization.deleted for ${organizationId} failed`,
-          logSafeError(err),
+          describeError(err),
         );
         set.status = 500;
         return { error: "Internal Server Error" };

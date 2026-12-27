@@ -1,4 +1,5 @@
 import { AUTH_JWKS_URL } from "lib/config/env.config";
+import describeError from "lib/logging/describeError";
 
 /** MyFi's public origin, linked from close notification emails */
 export const MYFI_APP_URL = "https://myfi.omni.dev";
@@ -32,7 +33,7 @@ export const getWorkspaceUrl = async (
   } catch (err) {
     console.warn(
       "[MonthlyClose] Workspace lookup for email links failed:",
-      err instanceof Error ? err.message : err,
+      describeError(err),
     );
     return null;
   }

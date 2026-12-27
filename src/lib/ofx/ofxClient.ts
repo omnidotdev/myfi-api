@@ -2,6 +2,7 @@ import { safeFetch } from "@omnidotdev/providers/net";
 
 import { decryptToken } from "lib/encryption/tokenEncryption";
 import parseOfx from "lib/import/parseOfx";
+import namedError from "lib/logging/namedError";
 
 import type { SafeFetchOptions } from "@omnidotdev/providers/net";
 import type { ParsedTransaction } from "lib/import/importTransactions";
@@ -120,7 +121,11 @@ const fetchOfxTransactions = async (
   });
 
   if (response.status < 200 || response.status >= 300) {
-    throw new Error(`OFX request failed: ${response.status}`);
+    throw namedError(
+      "OfxRequestFailed",
+      `OFX request failed: ${response.status}`,
+      response.status,
+    );
   }
 
   const responseText = response.text();
@@ -128,7 +133,10 @@ const fetchOfxTransactions = async (
   // Check for OFX error in signon response
   const statusMatch = responseText.match(/<CODE>(\d+)/);
   if (statusMatch && statusMatch[1] !== "0") {
-    throw new Error(`OFX server returned error code: ${statusMatch[1]}`);
+    throw namedError(
+      `OfxServerError${statusMatch[1]}`,
+      `OFX server returned error code: ${statusMatch[1]}`,
+    );
   }
 
   return parseOfx(responseText);

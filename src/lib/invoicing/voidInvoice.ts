@@ -10,6 +10,7 @@ import {
   journalEntryTable,
   journalLineTable,
 } from "lib/db/schema";
+import namedError from "lib/logging/namedError";
 
 import type { InferInsertModel } from "drizzle-orm";
 
@@ -72,7 +73,7 @@ export const voidInvoice = async (
   // The reversal posts in today's (open) period; refuse if that is closed
   const voidDate = new Date().toISOString().slice(0, 10);
   if (await isPeriodLocked(bookId, voidDate)) {
-    throw new Error("Cannot void into a closed period");
+    throw namedError("PeriodClosed", "Cannot void into a closed period");
   }
 
   // Original ledger lines, reversed (debit <-> credit) one-for-one

@@ -6,7 +6,7 @@ import {
   customFieldDefinitionTable,
   customFieldValueTable,
 } from "lib/db/schema";
-import { logSafeError } from "lib/logging/logSafeError";
+import describeError from "lib/logging/describeError";
 import { authorizeBook } from "lib/middleware/bookAccess.middleware";
 import { setCustomFieldValues } from "./setCustomFieldValues";
 
@@ -184,7 +184,7 @@ const customFieldRoutes = new Elysia({ prefix: "/api/custom-fields" })
         }
         console.error(
           "[custom-fields] saving values failed:",
-          logSafeError(err),
+          describeError(err),
         );
         set.status = 500;
         return { error: "Could not save custom fields" };

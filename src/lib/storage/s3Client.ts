@@ -5,6 +5,8 @@ import {
   S3Client,
 } from "@aws-sdk/client-s3";
 
+import namedError from "lib/logging/namedError";
+
 const BUCKET = process.env.S3_BUCKET;
 const REGION = process.env.S3_REGION ?? "auto";
 const ENDPOINT = process.env.S3_ENDPOINT;
@@ -42,7 +44,8 @@ export const putObject = async (
   body: Uint8Array,
   contentType: string,
 ): Promise<void> => {
-  if (!client || !BUCKET) throw new Error("Storage not configured");
+  if (!client || !BUCKET)
+    throw namedError("StorageNotConfigured", "Storage not configured");
 
   await client.send(
     new PutObjectCommand({
@@ -63,13 +66,14 @@ export const getObject = async (
   contentType?: string;
   contentLength?: number;
 }> => {
-  if (!client || !BUCKET) throw new Error("Storage not configured");
+  if (!client || !BUCKET)
+    throw namedError("StorageNotConfigured", "Storage not configured");
 
   const result = await client.send(
     new GetObjectCommand({ Bucket: BUCKET, Key: key }),
   );
 
-  if (!result.Body) throw new Error("Object has no body");
+  if (!result.Body) throw namedError("ObjectBodyMissing", "Object has no body");
 
   return {
     body: result.Body.transformToWebStream(),
@@ -79,7 +83,8 @@ export const getObject = async (
 };
 
 export const deleteObject = async (key: string): Promise<void> => {
-  if (!client || !BUCKET) throw new Error("Storage not configured");
+  if (!client || !BUCKET)
+    throw namedError("StorageNotConfigured", "Storage not configured");
 
   await client.send(new DeleteObjectCommand({ Bucket: BUCKET, Key: key }));
 };

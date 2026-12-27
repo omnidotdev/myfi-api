@@ -11,7 +11,7 @@ import {
   reconciliationQueueTable,
 } from "lib/db/schema";
 import { postDepreciation } from "lib/depreciation";
-import { logSafeError } from "lib/logging/logSafeError";
+import describeError from "lib/logging/describeError";
 import { saveNetWorthSnapshot } from "lib/netWorth/netWorthService";
 import syncTransactions from "lib/plaid/syncTransactions";
 import { notifications } from "lib/providers";
@@ -113,7 +113,7 @@ const runMonthlyClose = async (): Promise<CloseResult[]> => {
       } catch (err) {
         console.error(
           `[MonthlyClose] Failed to sync account ${account.id}:`,
-          logSafeError(err),
+          describeError(err),
         );
       }
     }
@@ -129,7 +129,7 @@ const runMonthlyClose = async (): Promise<CloseResult[]> => {
     } catch (err) {
       console.error(
         `[MonthlyClose] Failed to post depreciation for "${book.name}":`,
-        logSafeError(err),
+        describeError(err),
       );
     }
 
@@ -145,7 +145,7 @@ const runMonthlyClose = async (): Promise<CloseResult[]> => {
     } catch (err) {
       console.error(
         `[MonthlyClose] Failed to post amortization for "${book.name}":`,
-        logSafeError(err),
+        describeError(err),
       );
     }
 
@@ -237,7 +237,7 @@ const runMonthlyClose = async (): Promise<CloseResult[]> => {
       notifyBlockedPeriod(book, year, month, blockers).catch((err) =>
         console.error(
           `[MonthlyClose] Failed to send blocker notification for "${book.name}":`,
-          err,
+          describeError(err),
         ),
       );
 
@@ -283,7 +283,7 @@ const runMonthlyClose = async (): Promise<CloseResult[]> => {
       } catch (err) {
         console.error(
           `[MonthlyClose] Failed to save net worth snapshot for book "${book.name}":`,
-          logSafeError(err),
+          describeError(err),
         );
       }
 
@@ -307,7 +307,7 @@ const runMonthlyClose = async (): Promise<CloseResult[]> => {
       notifyBooksReady(book, year, month).catch((err) =>
         console.error(
           `[MonthlyClose] Failed to send books-ready notification for "${book.name}":`,
-          err,
+          describeError(err),
         ),
       );
 
@@ -332,7 +332,7 @@ const runMonthlyClose = async (): Promise<CloseResult[]> => {
         } catch (err) {
           console.error(
             `[MonthlyClose] Year-end close failed for "${book.name}":`,
-            logSafeError(err),
+            describeError(err),
           );
         }
       }

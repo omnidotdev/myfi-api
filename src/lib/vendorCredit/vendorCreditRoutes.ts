@@ -8,7 +8,7 @@ import {
   vendorCreditTable,
   vendorTable,
 } from "lib/db/schema";
-import { logSafeError } from "lib/logging/logSafeError";
+import describeError from "lib/logging/describeError";
 import { applyVendorCredit } from "./applyVendorCredit";
 import { createVendorCreditDraft } from "./createVendorCreditDraft";
 import { postVendorCredit } from "./postVendorCredit";
@@ -101,7 +101,7 @@ const vendorCreditRoutes = new Elysia({ prefix: "/api/vendor-credits" })
           set.status = 400;
           return { error: message };
         }
-        console.error("[vendor-credits] create failed:", logSafeError(err));
+        console.error("[vendor-credits] create failed:", describeError(err));
         set.status = 500;
         return { error: "Could not create the vendor credit" };
       }
@@ -146,7 +146,7 @@ const vendorCreditRoutes = new Elysia({ prefix: "/api/vendor-credits" })
           set.status = isMissingRecord(message) ? 404 : 400;
           return { error: message };
         }
-        console.error("[vendor-credits] post failed:", logSafeError(err));
+        console.error("[vendor-credits] post failed:", describeError(err));
         set.status = 500;
         return { error: "Could not post the vendor credit" };
       }
@@ -184,7 +184,7 @@ const vendorCreditRoutes = new Elysia({ prefix: "/api/vendor-credits" })
           set.status = /not found/i.test(message) ? 404 : 400;
           return { error: message };
         }
-        console.error("[vendor-credits] apply failed:", logSafeError(err));
+        console.error("[vendor-credits] apply failed:", describeError(err));
         set.status = 500;
         return { error: "Could not apply the vendor credit" };
       }
@@ -225,7 +225,7 @@ const vendorCreditRoutes = new Elysia({ prefix: "/api/vendor-credits" })
           set.status = /not found/i.test(message) ? 404 : 400;
           return { error: message };
         }
-        console.error("[vendor-credits] void failed:", logSafeError(err));
+        console.error("[vendor-credits] void failed:", describeError(err));
         set.status = 500;
         return { error: "Could not void the vendor credit" };
       }

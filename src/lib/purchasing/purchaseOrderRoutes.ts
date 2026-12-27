@@ -8,7 +8,7 @@ import {
   purchaseOrderTable,
   vendorTable,
 } from "lib/db/schema";
-import { logSafeError } from "lib/logging/logSafeError";
+import describeError from "lib/logging/describeError";
 import { convertPurchaseOrderToBill } from "./convertPurchaseOrderToBill";
 import { createPurchaseOrderDraft } from "./createPurchaseOrderDraft";
 import { updatePurchaseOrderStatus } from "./updatePurchaseOrderStatus";
@@ -104,7 +104,7 @@ const purchaseOrderRoutes = new Elysia({ prefix: "/api/purchase-orders" })
           set.status = 400;
           return { error: message };
         }
-        console.error("[purchase-orders] create failed:", logSafeError(err));
+        console.error("[purchase-orders] create failed:", describeError(err));
         set.status = 500;
         return { error: "Could not create the purchase order" };
       }
@@ -152,7 +152,7 @@ const purchaseOrderRoutes = new Elysia({ prefix: "/api/purchase-orders" })
         }
         console.error(
           "[purchase-orders] status update failed:",
-          logSafeError(err),
+          describeError(err),
         );
         set.status = 500;
         return { error: "Could not update the purchase order" };
@@ -194,7 +194,7 @@ const purchaseOrderRoutes = new Elysia({ prefix: "/api/purchase-orders" })
           set.status = isMissingRecord(message) ? 404 : 400;
           return { error: message };
         }
-        console.error("[purchase-orders] convert failed:", logSafeError(err));
+        console.error("[purchase-orders] convert failed:", describeError(err));
         set.status = 500;
         return { error: "Could not convert the purchase order" };
       }

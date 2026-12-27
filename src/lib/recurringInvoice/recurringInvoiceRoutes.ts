@@ -1,7 +1,7 @@
 import { Elysia, t } from "elysia";
 
 import { emitAudit } from "lib/audit";
-import { logSafeError } from "lib/logging/logSafeError";
+import describeError from "lib/logging/describeError";
 import { authorizeBook } from "lib/middleware/bookAccess.middleware";
 import { materializeRecurringInvoices } from "./materializeRecurringInvoices";
 import {
@@ -103,7 +103,10 @@ const recurringInvoiceRoutes = new Elysia({
           set.status = 400;
           return { error: message };
         }
-        console.error("[recurring-invoices] create failed:", logSafeError(err));
+        console.error(
+          "[recurring-invoices] create failed:",
+          describeError(err),
+        );
         set.status = 500;
         return { error: "Could not create the recurring invoice" };
       }
@@ -148,7 +151,10 @@ const recurringInvoiceRoutes = new Elysia({
           set.status = 400;
           return { error: message };
         }
-        console.error("[recurring-invoices] update failed:", logSafeError(err));
+        console.error(
+          "[recurring-invoices] update failed:",
+          describeError(err),
+        );
         set.status = 500;
         return { error: "Could not update the recurring invoice" };
       }

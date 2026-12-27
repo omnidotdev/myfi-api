@@ -9,6 +9,7 @@ import {
   taxJurisdictionTable,
 } from "lib/db/schema";
 import { toUnits } from "lib/invoicing/invoicePosting";
+import namedError from "lib/logging/namedError";
 
 import type { InferInsertModel } from "drizzle-orm";
 
@@ -73,7 +74,10 @@ export const recordSalesTaxPayment = async (params: {
   }
 
   if (await isPeriodLocked(bookId, date)) {
-    throw new Error("Cannot record a tax payment into a closed period");
+    throw namedError(
+      "PeriodClosed",
+      "Cannot record a tax payment into a closed period",
+    );
   }
 
   return dbPool.transaction(async (tx) => {

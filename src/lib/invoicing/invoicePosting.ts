@@ -1,3 +1,5 @@
+import namedError from "lib/logging/namedError";
+
 // Money is handled as integer ten-thousandths to match the numeric(19,4) ledger
 // columns and the .toFixed(4) writes, so totals and the balance check are exact
 // (no binary-float drift). This mirrors importOpeningBalances
@@ -67,7 +69,10 @@ const normalizeLineTaxes = (line: PricedLine): LineTax[] => {
   if (line.taxes && line.taxes.length > 0) return line.taxes;
   if (toUnits(line.taxAmount) !== 0) {
     if (!line.taxPayableAccountId) {
-      throw new Error("A taxed line has no tax payable account");
+      throw namedError(
+        "TaxAccountMissing",
+        "A taxed line has no tax payable account",
+      );
     }
     return [
       {

@@ -4,6 +4,7 @@ import { dbPool } from "lib/db/db";
 import { connectedAccountTable, journalEntryTable } from "lib/db/schema";
 import { decryptToken } from "lib/encryption/tokenEncryption";
 import { processTransaction } from "lib/import/processTransaction";
+import namedError from "lib/logging/namedError";
 import plaidClient from "./plaidClient";
 
 import type { SelectConnectedAccount } from "lib/db/schema";
@@ -20,7 +21,10 @@ const syncTransactions = async (
   >,
 ) => {
   if (!connectedAccount.accessToken) {
-    throw new Error("Connected account has no access token");
+    throw namedError(
+      "AccessTokenMissing",
+      "Connected account has no access token",
+    );
   }
 
   const accessToken = decryptToken(connectedAccount.accessToken);

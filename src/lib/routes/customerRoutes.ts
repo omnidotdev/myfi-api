@@ -5,7 +5,7 @@ import { emitAudit } from "lib/audit";
 import { findForeignBookRef } from "lib/books/bookReferences";
 import { dbPool } from "lib/db/db";
 import { customerTable, invoiceTable } from "lib/db/schema";
-import { logSafeError } from "lib/logging/logSafeError";
+import describeError from "lib/logging/describeError";
 import { authorizeBook } from "lib/middleware/bookAccess.middleware";
 import generateCustomerStatement from "lib/reports/customerStatement";
 
@@ -237,7 +237,7 @@ const customerRoutes = new Elysia({ prefix: "/api/customers" })
           set.status = 404;
           return { error: err.message };
         }
-        console.error("[customers] statement failed:", logSafeError(err));
+        console.error("[customers] statement failed:", describeError(err));
         set.status = 500;
         return { error: "Could not generate the statement" };
       }

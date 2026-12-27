@@ -8,7 +8,7 @@ import {
   creditMemoTable,
   customerTable,
 } from "lib/db/schema";
-import { logSafeError } from "lib/logging/logSafeError";
+import describeError from "lib/logging/describeError";
 import { applyCreditMemo } from "./applyCreditMemo";
 import { createCreditMemoDraft } from "./createCreditMemoDraft";
 import { postCreditMemo } from "./postCreditMemo";
@@ -101,7 +101,7 @@ const creditMemoRoutes = new Elysia({ prefix: "/api/credit-memos" })
           set.status = 400;
           return { error: message };
         }
-        console.error("[credit-memos] create failed:", logSafeError(err));
+        console.error("[credit-memos] create failed:", describeError(err));
         set.status = 500;
         return { error: "Could not create the credit memo" };
       }
@@ -147,7 +147,7 @@ const creditMemoRoutes = new Elysia({ prefix: "/api/credit-memos" })
           set.status = /not found/i.test(message) ? 404 : 400;
           return { error: message };
         }
-        console.error("[credit-memos] post failed:", logSafeError(err));
+        console.error("[credit-memos] post failed:", describeError(err));
         set.status = 500;
         return { error: "Could not post the credit memo" };
       }
@@ -185,7 +185,7 @@ const creditMemoRoutes = new Elysia({ prefix: "/api/credit-memos" })
           set.status = /not found/i.test(message) ? 404 : 400;
           return { error: message };
         }
-        console.error("[credit-memos] apply failed:", logSafeError(err));
+        console.error("[credit-memos] apply failed:", describeError(err));
         set.status = 500;
         return { error: "Could not apply the credit memo" };
       }
@@ -222,7 +222,7 @@ const creditMemoRoutes = new Elysia({ prefix: "/api/credit-memos" })
           set.status = /not found/i.test(message) ? 404 : 400;
           return { error: message };
         }
-        console.error("[credit-memos] void failed:", logSafeError(err));
+        console.error("[credit-memos] void failed:", describeError(err));
         set.status = 500;
         return { error: "Could not void the credit memo" };
       }

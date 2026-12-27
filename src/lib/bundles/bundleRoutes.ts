@@ -7,7 +7,7 @@ import {
   inventoryItemTable,
   itemBundleTable,
 } from "lib/db/schema";
-import { logSafeError } from "lib/logging/logSafeError";
+import describeError from "lib/logging/describeError";
 import { authorizeBook } from "lib/middleware/bookAccess.middleware";
 import { createBundle } from "./createBundle";
 
@@ -77,7 +77,7 @@ const bundleRoutes = new Elysia({ prefix: "/api/bundles" })
           set.status = 400;
           return { error: message };
         }
-        console.error("[bundles] create failed:", logSafeError(err));
+        console.error("[bundles] create failed:", describeError(err));
         set.status = 500;
         return { error: "Could not create the bundle" };
       }

@@ -8,6 +8,7 @@ import {
   journalLineTable,
 } from "lib/db/schema";
 import { toUnits } from "lib/invoicing/invoicePosting";
+import namedError from "lib/logging/namedError";
 
 import type { InferInsertModel } from "drizzle-orm";
 
@@ -57,7 +58,10 @@ export const transferFunds = async (params: {
   }
 
   if (await isPeriodLocked(bookId, date)) {
-    throw new Error("Cannot post a transfer into a closed period");
+    throw namedError(
+      "PeriodClosed",
+      "Cannot post a transfer into a closed period",
+    );
   }
 
   return dbPool.transaction(async (tx) => {

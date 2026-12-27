@@ -20,6 +20,7 @@ import {
   fromUnits,
   toUnits,
 } from "lib/invoicing/invoicePosting";
+import namedError from "lib/logging/namedError";
 
 import type { InferInsertModel } from "drizzle-orm";
 import type { PricedBillLine } from "lib/billing/billPosting";
@@ -71,7 +72,10 @@ export const postVendorCredit = async (
   }
 
   if (await isPeriodLocked(bookId, credit.date)) {
-    throw new Error("Cannot post a vendor credit into a closed period");
+    throw namedError(
+      "PeriodClosed",
+      "Cannot post a vendor credit into a closed period",
+    );
   }
 
   const lineRows = await dbPool
