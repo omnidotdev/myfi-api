@@ -1,8 +1,19 @@
+import { safeFetch } from "@omnidotdev/providers/net";
+
 import { decryptToken } from "lib/encryption/tokenEncryption";
 import parseOfx from "lib/import/parseOfx";
-import { OFX_REQUEST_TIMEOUT_MS, assertPublicOfxUrl } from "./ofxUrl";
 
+import type { SafeFetchOptions } from "@omnidotdev/providers/net";
 import type { ParsedTransaction } from "lib/import/importTransactions";
+
+/** How long an OFX server gets to answer before the request is abandoned */
+const OFX_REQUEST_TIMEOUT_MS = 30_000;
+
+/** Largest OFX response read; a 90-day statement is far smaller */
+const OFX_MAX_BYTES = 10 * 1024 * 1024;
+
+/** Name resolution and transport, injectable for tests */
+type OfxFetchOptions = Pick<SafeFetchOptions, "resolve" | "transport">;
 
 type OfxConnectionConfig = {
   /** Bank's OFX server URL */
@@ -89,31 +100,30 @@ const buildOfxRequest = (
 const fetchOfxTransactions = async (
   config: OfxConnectionConfig,
   startDate: string,
+  options: OfxFetchOptions = {},
 ): Promise<ParsedTransaction[]> => {
-  // The server URL is user-supplied (and stored configs predate any check), so
-  // validate it on every call: public https hosts only, never internal ones
-  const url = await assertPublicOfxUrl(config.ofxUrl);
   const requestBody = buildOfxRequest(config, startDate);
 
-  const response = await fetch(url, {
+  // The server URL is user-supplied (and stored configs predate any check), so
+  // fetch it through safeFetch: public https hosts only, the connection pinned
+  // to the addresses it checked, and no redirects followed
+  const response = await safeFetch(config.ofxUrl, {
     method: "POST",
     headers: {
-      "Content-Type": "application/x-ofx",
-      Accept: "application/ofx",
+      "content-type": "application/x-ofx",
+      accept: "application/ofx",
     },
     body: requestBody,
-    // A redirect would skip the address check, so refuse to follow one
-    redirect: "error",
-    signal: AbortSignal.timeout(OFX_REQUEST_TIMEOUT_MS),
+    timeoutMs: OFX_REQUEST_TIMEOUT_MS,
+    maxBytes: OFX_MAX_BYTES,
+    ...options,
   });
 
-  if (!response.ok) {
-    throw new Error(
-      `OFX request failed: ${response.status} ${response.statusText}`,
-    );
+  if (response.status < 200 || response.status >= 300) {
+    throw new Error(`OFX request failed: ${response.status}`);
   }
 
-  const responseText = await response.text();
+  const responseText = response.text();
 
   // Check for OFX error in signon response
   const statusMatch = responseText.match(/<CODE>(\d+)/);

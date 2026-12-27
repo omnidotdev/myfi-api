@@ -12,14 +12,15 @@ import * as bookAccessMiddlewareModule from "lib/middleware/bookAccess.middlewar
 // Spread the real module so only checkBookAccess is overridden: a partial mock
 // here leaks (bun mock.module is process-global) and strips the default
 // middleware export, breaking the middleware's own mounted integration test
+// The caller each book check was made for
+let checkedFor: unknown[] = [];
+
 mock.module("lib/middleware/bookAccess.middleware", () => ({
   ...bookAccessMiddlewareModule,
-  checkBookAccess: (_userId: string, bookId: string) =>
-    Promise.resolve(accessibleBooks.has(bookId) ? "viewer" : null),
-}));
-mock.module("lib/auth", () => ({
-  extractBearerToken: () => "t",
-  resolveUserOrgIds: () => Promise.resolve([...memberOrgs]),
+  checkBookAccess: (caller: unknown, bookId: string) => {
+    checkedFor.push(caller);
+    return Promise.resolve(accessibleBooks.has(bookId) ? "viewer" : null);
+  },
 }));
 
 const { default: tenantScopePlugin } = await import("./tenantScope.plugin");
@@ -38,8 +39,15 @@ const schema = buildSchema(`
 const yoga = createYoga({
   schema,
   plugins: [tenantScopePlugin],
-  // Stand in for the authentication plugin: inject the observer + request
-  context: ({ request }) => ({ observer: { id: "user-1" }, request }),
+  // Stand in for the authentication plugin: inject the observer (with its live
+  // workspaces) + request
+  context: ({ request }) => ({
+    observer: {
+      id: "user-1",
+      organizations: [...memberOrgs].map((id) => ({ id, roles: ["member"] })),
+    },
+    request,
+  }),
 });
 
 const run = async (query: string) => {
@@ -61,6 +69,16 @@ describe("tenantScopePlugin (yoga pipeline)", () => {
   beforeEach(() => {
     accessibleBooks = new Set();
     memberOrgs = new Set();
+    checkedFor = [];
+  });
+
+  test("checks a book against the caller's live workspaces", async () => {
+    accessibleBooks = new Set(["b1"]);
+    memberOrgs = new Set(["org-1"]);
+    await run('{ accounts(condition: { bookId: "b1" }) }');
+    expect(checkedFor).toEqual([
+      { id: "user-1", organizations: [{ id: "org-1", roles: ["member"] }] },
+    ]);
   });
 
   test("allows a query scoped to a book the user can access", async () => {

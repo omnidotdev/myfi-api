@@ -7,6 +7,13 @@ export const {
   DATABASE_URL,
   CORS_ALLOWED_ORIGINS,
   AUTH_JWKS_URL,
+  // MyFi's own OAuth client ids (comma-separated). An opaque access token is
+  // accepted only when issued to one of them. Unset, an opaque token from any
+  // client is accepted and logged in `log` mode and refused in `enforce` mode
+  AUTH_CLIENT_IDS,
+  // `enforce` refuses access tokens issued for other APIs or clients. `log`
+  // (the default when unset) still accepts them and logs each one
+  AUTH_AUDIENCE_MODE,
   // Unset uses the armor plugin default sized to the app's largest query
   GRAPHQL_MAX_COMPLEXITY_COST,
   PLAID_CLIENT_ID,
@@ -14,8 +21,8 @@ export const {
   PLAID_ENV = "sandbox",
   TOKEN_ENCRYPTION_KEY,
   MANTLE_WEBHOOK_SECRET,
-  // Shared secret Vortex signs Gatekeeper identity events (workspace deletion)
-  // with, for POST /webhooks/idp
+  // Shared secret Vortex signs Gatekeeper identity events (workspace deletion,
+  // member removal) with, for POST /webhooks/idp
   IDP_WEBHOOK_SECRET,
   GUSTO_CLIENT_ID,
   GUSTO_CLIENT_SECRET,
@@ -28,6 +35,12 @@ export const {
   // Shared secret for the manual system-job trigger endpoints (e.g. monthly
   // close). Scheduled runs happen in-process; these HTTP triggers are ops-only
   INTERNAL_JOB_TOKEN,
+  // Warden (authorization) API URL and MyFi's service key, for the hourly sweep
+  // that deletes the book grants of members who left a book's workspace (a
+  // backstop for missed member.removed events; access itself is checked
+  // against live membership on every request)
+  AUTHZ_API_URL,
+  AUTHZ_SERVICE_KEY,
 } = process.env;
 
 /**
@@ -37,6 +50,19 @@ export const {
  */
 export const accountExportServiceKey = (): string | undefined =>
   process.env.ACCOUNT_EXPORT_SERVICE_KEY;
+
+const configuredAudience = (process.env.AUTH_AUDIENCE ?? "")
+  .split(",")
+  .map((entry) => entry.trim())
+  .filter((entry) => entry.length > 0);
+
+/**
+ * Audiences (comma-separated `AUTH_AUDIENCE`) a Gatekeeper JWT access token
+ * must carry. Unset or blank means this API's own URL
+ */
+export const AUTH_AUDIENCE = configuredAudience.length
+  ? configuredAudience
+  : ["https://api.myfi.omni.dev"];
 
 export const isDevEnv = NODE_ENV === "development",
   isProdEnv = NODE_ENV === "production";
@@ -69,7 +95,12 @@ const OPTIONAL_INTEGRATIONS: ReadonlyArray<{
   },
   {
     vars: ["IDP_WEBHOOK_SECRET"],
-    feature: "deleting a deleted workspace's books (/webhooks/idp)",
+    feature:
+      "deleting a deleted workspace's books and a departed member's book grants (/webhooks/idp)",
+  },
+  {
+    vars: ["AUTHZ_API_URL", "AUTHZ_SERVICE_KEY"],
+    feature: "book access sweep",
   },
   {
     vars: ["ACCOUNT_EXPORT_SERVICE_KEY"],

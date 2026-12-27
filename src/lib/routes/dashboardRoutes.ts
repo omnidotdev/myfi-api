@@ -1,36 +1,33 @@
 import { and, eq, sql } from "drizzle-orm";
 import { Elysia } from "elysia";
 
+import { listCallerBooks } from "lib/books/bookCustody";
 import getRunway from "lib/dashboard/runway";
 import { dbPool } from "lib/db/db";
 import {
   accountTable,
   accountingPeriodTable,
-  bookAccessTable,
-  bookTable,
   journalEntryTable,
   journalLineTable,
   reconciliationQueueTable,
 } from "lib/db/schema";
-import { resolveCallerId } from "lib/middleware/bookAccess.middleware";
+import { resolveCaller } from "lib/middleware/bookAccess.middleware";
+
+import type { BookCaller } from "lib/books/bookCustody";
 
 /**
- * The organization's books the caller has been granted. The dashboard is keyed
- * by organizationId (which the book guard does not check), so membership comes
- * from book_access: a caller only ever sees books shared with them
+ * The organization's books the caller may open. The dashboard is keyed by
+ * organizationId (which the book guard does not check), so this applies the
+ * book list's own rule: a current member of the workspace sees the books
+ * shared with them (and, as an owner or admin, the books left without an
+ * owner). A caller who is not a member sees none
  */
-const callerBooksInOrg = (organizationId: string, userId: string) =>
-  dbPool
-    .select({ id: bookTable.id, name: bookTable.name, type: bookTable.type })
-    .from(bookTable)
-    .innerJoin(
-      bookAccessTable,
-      and(
-        eq(bookAccessTable.bookId, bookTable.id),
-        eq(bookAccessTable.userId, userId),
-      ),
-    )
-    .where(eq(bookTable.organizationId, organizationId));
+const callerBooksInOrg = async (organizationId: string, caller: BookCaller) =>
+  ((await listCallerBooks(caller, organizationId)) ?? []).map((book) => ({
+    id: book.id,
+    name: book.name,
+    type: book.type,
+  }));
 
 // Multi-book dashboard summary routes
 const dashboardRoutes = new Elysia({ prefix: "/api/dashboard" }).get(
@@ -43,13 +40,13 @@ const dashboardRoutes = new Elysia({ prefix: "/api/dashboard" }).get(
       return { error: "organizationId is required" };
     }
 
-    const userId = await resolveCallerId(request);
-    if (!userId) {
+    const caller = await resolveCaller(request);
+    if (!caller) {
       set.status = 401;
       return { error: "Unauthorized" };
     }
 
-    const books = await callerBooksInOrg(organizationId, userId);
+    const books = await callerBooksInOrg(organizationId, caller);
 
     if (!books.length) {
       return { books: [], pendingReviewCount: 0, totalNetWorth: "0.0000" };
@@ -121,13 +118,13 @@ dashboardRoutes.get("/close-status", async ({ query, set, request }) => {
     return { error: "organizationId is required" };
   }
 
-  const userId = await resolveCallerId(request);
-  if (!userId) {
+  const caller = await resolveCaller(request);
+  if (!caller) {
     set.status = 401;
     return { error: "Unauthorized" };
   }
 
-  const books = await callerBooksInOrg(organizationId, userId);
+  const books = await callerBooksInOrg(organizationId, caller);
 
   // Target the previous month
   const now = new Date();
