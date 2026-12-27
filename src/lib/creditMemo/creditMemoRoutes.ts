@@ -9,6 +9,7 @@ import {
   customerTable,
 } from "lib/db/schema";
 import describeError from "lib/logging/describeError";
+import publicMessage from "lib/logging/publicMessage";
 import { applyCreditMemo } from "./applyCreditMemo";
 import { createCreditMemoDraft } from "./createCreditMemoDraft";
 import { postCreditMemo } from "./postCreditMemo";
@@ -96,7 +97,7 @@ const creditMemoRoutes = new Elysia({ prefix: "/api/credit-memos" })
         set.status = 201;
         return result;
       } catch (err) {
-        const message = err instanceof Error ? err.message : "Create failed";
+        const message = publicMessage(err, "Create failed");
         if (isClientError(message)) {
           set.status = 400;
           return { error: message };
@@ -142,7 +143,7 @@ const creditMemoRoutes = new Elysia({ prefix: "/api/credit-memos" })
         });
         return result;
       } catch (err) {
-        const message = err instanceof Error ? err.message : "Post failed";
+        const message = publicMessage(err, "Post failed");
         if (isClientError(message)) {
           set.status = /not found/i.test(message) ? 404 : 400;
           return { error: message };
@@ -180,7 +181,7 @@ const creditMemoRoutes = new Elysia({ prefix: "/api/credit-memos" })
         });
         return result;
       } catch (err) {
-        const message = err instanceof Error ? err.message : "Apply failed";
+        const message = publicMessage(err, "Apply failed");
         if (isClientError(message)) {
           set.status = /not found/i.test(message) ? 404 : 400;
           return { error: message };
@@ -217,7 +218,7 @@ const creditMemoRoutes = new Elysia({ prefix: "/api/credit-memos" })
         });
         return result;
       } catch (err) {
-        const message = err instanceof Error ? err.message : "Void failed";
+        const message = publicMessage(err, "Void failed");
         if (isClientError(message)) {
           set.status = /not found/i.test(message) ? 404 : 400;
           return { error: message };

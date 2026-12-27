@@ -8,6 +8,7 @@ import {
   itemBundleTable,
 } from "lib/db/schema";
 import describeError from "lib/logging/describeError";
+import publicMessage from "lib/logging/publicMessage";
 import { authorizeBook } from "lib/middleware/bookAccess.middleware";
 import { createBundle } from "./createBundle";
 
@@ -70,7 +71,7 @@ const bundleRoutes = new Elysia({ prefix: "/api/bundles" })
         set.status = 201;
         return result;
       } catch (err) {
-        const message = err instanceof Error ? err.message : "Create failed";
+        const message = publicMessage(err, "Create failed");
         if (
           /at least one component|do not belong to this book/i.test(message)
         ) {

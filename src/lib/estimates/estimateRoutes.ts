@@ -4,6 +4,7 @@ import { Elysia, t } from "elysia";
 import { dbPool } from "lib/db/db";
 import { customerTable, estimateLineTable, estimateTable } from "lib/db/schema";
 import describeError from "lib/logging/describeError";
+import publicMessage from "lib/logging/publicMessage";
 import {
   MANTLE_MANAGED_MESSAGE,
   isMantleManaged,
@@ -94,7 +95,7 @@ const estimateRoutes = new Elysia({ prefix: "/api/estimates" })
         set.status = 201;
         return result;
       } catch (err) {
-        const message = err instanceof Error ? err.message : "Create failed";
+        const message = publicMessage(err, "Create failed");
         if (isClientError(message)) {
           set.status = 400;
           return { error: message };
@@ -135,7 +136,7 @@ const estimateRoutes = new Elysia({ prefix: "/api/estimates" })
           body.status as SettableEstimateStatus,
         );
       } catch (err) {
-        const message = err instanceof Error ? err.message : "Update failed";
+        const message = publicMessage(err, "Update failed");
         if (isClientError(message)) {
           set.status = /not found/i.test(message) ? 404 : 400;
           return { error: message };
@@ -170,7 +171,7 @@ const estimateRoutes = new Elysia({ prefix: "/api/estimates" })
           dueDate: body.dueDate,
         });
       } catch (err) {
-        const message = err instanceof Error ? err.message : "Convert failed";
+        const message = publicMessage(err, "Convert failed");
         if (isClientError(message)) {
           set.status = /not found/i.test(message) ? 404 : 400;
           return { error: message };
@@ -212,8 +213,7 @@ const estimateRoutes = new Elysia({ prefix: "/api/estimates" })
           percent: body.percent,
         });
       } catch (err) {
-        const message =
-          err instanceof Error ? err.message : "Progress invoice failed";
+        const message = publicMessage(err, "Progress invoice failed");
         if (
           isClientError(message) ||
           /between 0 and 100|already fully|nothing left|declined/i.test(message)

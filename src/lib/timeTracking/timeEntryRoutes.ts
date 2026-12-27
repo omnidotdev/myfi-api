@@ -5,6 +5,7 @@ import { findForeignBookRef } from "lib/books/bookReferences";
 import { dbPool } from "lib/db/db";
 import { timeEntryTable } from "lib/db/schema";
 import describeError from "lib/logging/describeError";
+import publicMessage from "lib/logging/publicMessage";
 import { authorizeBook } from "lib/middleware/bookAccess.middleware";
 import { billTimeEntries } from "./billTimeEntries";
 
@@ -174,7 +175,7 @@ const timeEntryRoutes = new Elysia({ prefix: "/api/time-entries" })
           incomeAccountId: body.incomeAccountId,
         });
       } catch (err) {
-        const message = err instanceof Error ? err.message : "Billing failed";
+        const message = publicMessage(err, "Billing failed");
         if (
           /at least one|not available to bill|not found in this book/i.test(
             message,

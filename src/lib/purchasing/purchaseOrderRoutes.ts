@@ -9,6 +9,7 @@ import {
   vendorTable,
 } from "lib/db/schema";
 import describeError from "lib/logging/describeError";
+import publicMessage from "lib/logging/publicMessage";
 import { convertPurchaseOrderToBill } from "./convertPurchaseOrderToBill";
 import { createPurchaseOrderDraft } from "./createPurchaseOrderDraft";
 import { updatePurchaseOrderStatus } from "./updatePurchaseOrderStatus";
@@ -99,7 +100,7 @@ const purchaseOrderRoutes = new Elysia({ prefix: "/api/purchase-orders" })
         set.status = 201;
         return result;
       } catch (err) {
-        const message = err instanceof Error ? err.message : "Create failed";
+        const message = publicMessage(err, "Create failed");
         if (isClientError(message)) {
           set.status = 400;
           return { error: message };
@@ -145,7 +146,7 @@ const purchaseOrderRoutes = new Elysia({ prefix: "/api/purchase-orders" })
         });
         return result;
       } catch (err) {
-        const message = err instanceof Error ? err.message : "Update failed";
+        const message = publicMessage(err, "Update failed");
         if (isClientError(message)) {
           set.status = /not found/i.test(message) ? 404 : 400;
           return { error: message };
@@ -189,7 +190,7 @@ const purchaseOrderRoutes = new Elysia({ prefix: "/api/purchase-orders" })
         });
         return result;
       } catch (err) {
-        const message = err instanceof Error ? err.message : "Convert failed";
+        const message = publicMessage(err, "Convert failed");
         if (isClientError(message)) {
           set.status = isMissingRecord(message) ? 404 : 400;
           return { error: message };

@@ -7,6 +7,7 @@ import {
   customFieldValueTable,
 } from "lib/db/schema";
 import describeError from "lib/logging/describeError";
+import publicMessage from "lib/logging/publicMessage";
 import { authorizeBook } from "lib/middleware/bookAccess.middleware";
 import { setCustomFieldValues } from "./setCustomFieldValues";
 
@@ -177,7 +178,7 @@ const customFieldRoutes = new Elysia({ prefix: "/api/custom-fields" })
         });
         return { success: true, count };
       } catch (err) {
-        const message = err instanceof Error ? err.message : "Save failed";
+        const message = publicMessage(err, "Save failed");
         if (/belong to this book|not found in this book/i.test(message)) {
           set.status = 400;
           return { error: message };

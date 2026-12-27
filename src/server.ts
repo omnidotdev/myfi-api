@@ -53,6 +53,8 @@ import importRoutes from "lib/import/importRoutes";
 import profileRoutes from "lib/import/profileRoutes";
 import inventoryRoutes from "lib/inventory/inventoryRoutes";
 import invoiceRoutes from "lib/invoicing/invoiceRoutes";
+import describeError from "lib/logging/describeError";
+import publicMessage from "lib/logging/publicMessage";
 import safeYogaLogger from "lib/logging/safeYogaLogger";
 import { mantleWebhook } from "lib/mantle";
 import authMiddleware from "lib/middleware/auth.middleware";
@@ -941,12 +943,17 @@ const app = new Elysia()
         },
       });
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Export failed";
+      const message = publicMessage(err, "");
+      if (!message)
+        console.error("[export] report failed:", describeError(err));
 
-      return new Response(JSON.stringify({ error: message }), {
-        status: 400,
-        headers: { "Content-Type": "application/json" },
-      });
+      return new Response(
+        JSON.stringify({ error: message || "Export failed" }),
+        {
+          status: message ? 400 : 500,
+          headers: { "Content-Type": "application/json" },
+        },
+      );
     }
   })
   // Job trigger endpoints

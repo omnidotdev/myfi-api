@@ -9,6 +9,7 @@ import {
   vendorTable,
 } from "lib/db/schema";
 import describeError from "lib/logging/describeError";
+import publicMessage from "lib/logging/publicMessage";
 import { applyVendorCredit } from "./applyVendorCredit";
 import { createVendorCreditDraft } from "./createVendorCreditDraft";
 import { postVendorCredit } from "./postVendorCredit";
@@ -96,7 +97,7 @@ const vendorCreditRoutes = new Elysia({ prefix: "/api/vendor-credits" })
         set.status = 201;
         return result;
       } catch (err) {
-        const message = err instanceof Error ? err.message : "Create failed";
+        const message = publicMessage(err, "Create failed");
         if (isClientError(message)) {
           set.status = 400;
           return { error: message };
@@ -141,7 +142,7 @@ const vendorCreditRoutes = new Elysia({ prefix: "/api/vendor-credits" })
         });
         return result;
       } catch (err) {
-        const message = err instanceof Error ? err.message : "Post failed";
+        const message = publicMessage(err, "Post failed");
         if (isClientError(message)) {
           set.status = isMissingRecord(message) ? 404 : 400;
           return { error: message };
@@ -179,7 +180,7 @@ const vendorCreditRoutes = new Elysia({ prefix: "/api/vendor-credits" })
         });
         return result;
       } catch (err) {
-        const message = err instanceof Error ? err.message : "Apply failed";
+        const message = publicMessage(err, "Apply failed");
         if (isClientError(message)) {
           set.status = /not found/i.test(message) ? 404 : 400;
           return { error: message };
@@ -220,7 +221,7 @@ const vendorCreditRoutes = new Elysia({ prefix: "/api/vendor-credits" })
         });
         return result;
       } catch (err) {
-        const message = err instanceof Error ? err.message : "Void failed";
+        const message = publicMessage(err, "Void failed");
         if (isClientError(message)) {
           set.status = /not found/i.test(message) ? 404 : 400;
           return { error: message };

@@ -4,6 +4,8 @@ import { Elysia, t } from "elysia";
 import { findForeignBookRef } from "lib/books/bookReferences";
 import { dbPool } from "lib/db/db";
 import { cryptoAssetTable } from "lib/db/schema";
+import describeError from "lib/logging/describeError";
+import publicMessage from "lib/logging/publicMessage";
 import { authorizeBook } from "lib/middleware/bookAccess.middleware";
 import {
   acquireLot,
@@ -56,12 +58,16 @@ const lotRoutes = new Elysia({ prefix: "/api/crypto/lots" })
 
         return { lot };
       } catch (err) {
+        const details = publicMessage(err, "");
+        if (!details) {
+          console.error("[lots] failed to acquire lot:", describeError(err));
+          set.status = 500;
+
+          return { error: "Failed to acquire lot" };
+        }
         set.status = 400;
 
-        return {
-          error: "Failed to acquire lot",
-          details: err instanceof Error ? err.message : String(err),
-        };
+        return { error: "Failed to acquire lot", details };
       }
     },
     {
@@ -92,12 +98,16 @@ const lotRoutes = new Elysia({ prefix: "/api/crypto/lots" })
 
         return result;
       } catch (err) {
+        const details = publicMessage(err, "");
+        if (!details) {
+          console.error("[lots] failed to dispose lots:", describeError(err));
+          set.status = 500;
+
+          return { error: "Failed to dispose lots" };
+        }
         set.status = 400;
 
-        return {
-          error: "Failed to dispose lots",
-          details: err instanceof Error ? err.message : String(err),
-        };
+        return { error: "Failed to dispose lots", details };
       }
     },
     {
@@ -147,12 +157,19 @@ const lotRoutes = new Elysia({ prefix: "/api/crypto/lots" })
 
         return result;
       } catch (err) {
+        const details = publicMessage(err, "");
+        if (!details) {
+          console.error(
+            "[lots] failed to calculate unrealized gains:",
+            describeError(err),
+          );
+          set.status = 500;
+
+          return { error: "Failed to calculate unrealized gains" };
+        }
         set.status = 400;
 
-        return {
-          error: "Failed to calculate unrealized gains",
-          details: err instanceof Error ? err.message : String(err),
-        };
+        return { error: "Failed to calculate unrealized gains", details };
       }
     },
     {
@@ -188,12 +205,16 @@ const lotRoutes = new Elysia({ prefix: "/api/crypto/lots" })
 
         return { lots };
       } catch (err) {
+        const details = publicMessage(err, "");
+        if (!details) {
+          console.error("[lots] failed to list lots:", describeError(err));
+          set.status = 500;
+
+          return { error: "Failed to list lots" };
+        }
         set.status = 400;
 
-        return {
-          error: "Failed to list lots",
-          details: err instanceof Error ? err.message : String(err),
-        };
+        return { error: "Failed to list lots", details };
       }
     },
     {
