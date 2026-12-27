@@ -6,6 +6,7 @@ import { Elysia, t } from "elysia";
 import { emitAudit } from "lib/audit";
 import { dbPool } from "lib/db/db";
 import { attachmentTable, journalEntryTable } from "lib/db/schema";
+import describeError from "lib/logging/describeError";
 import {
   authorizeBook,
   resolveCallerId,
@@ -130,7 +131,7 @@ const attachmentRoutes = new Elysia({ prefix: "/api/attachments" })
       try {
         await putObject(storageKey, bytes, file.type);
       } catch (err) {
-        console.error("[attachments] upload failed:", err);
+        console.error("[attachments] upload failed:", describeError(err));
         set.status = 500;
         return { error: "Could not store the attachment" };
       }
@@ -215,7 +216,7 @@ const attachmentRoutes = new Elysia({ prefix: "/api/attachments" })
           },
         });
       } catch (err) {
-        console.error("[attachments] download failed:", err);
+        console.error("[attachments] download failed:", describeError(err));
         set.status = 500;
         return { error: "Could not retrieve the attachment" };
       }
@@ -320,7 +321,7 @@ const attachmentRoutes = new Elysia({ prefix: "/api/attachments" })
       } catch (err) {
         console.warn(
           `[attachments] Failed to delete object ${attachment.storageKey}:`,
-          err,
+          describeError(err),
         );
       }
 

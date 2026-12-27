@@ -9,6 +9,7 @@ import {
   journalLineTable,
 } from "lib/db/schema";
 import { toUnits } from "lib/invoicing/invoicePosting";
+import namedError from "lib/logging/namedError";
 import { movementValue } from "./valuation";
 
 import type { InferInsertModel } from "drizzle-orm";
@@ -57,7 +58,10 @@ export const adjustInventory = async (params: {
   }
 
   if (await isPeriodLocked(bookId, date)) {
-    throw new Error("Cannot adjust inventory in a closed period");
+    throw namedError(
+      "PeriodClosed",
+      "Cannot adjust inventory in a closed period",
+    );
   }
 
   const currentQty = Number(item.quantityOnHand);

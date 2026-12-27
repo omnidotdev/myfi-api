@@ -1,3 +1,4 @@
+import describeError from "lib/logging/describeError";
 import { materializeRecurringInvoices } from "./materializeRecurringInvoices";
 
 /**
@@ -21,7 +22,7 @@ const startScheduledRecurringInvoices = () => {
         );
       }
     } catch (err) {
-      console.error("[ScheduledRecurringInvoices] Failed:", err);
+      console.error("[ScheduledRecurringInvoices] Failed:", describeError(err));
     }
   };
 

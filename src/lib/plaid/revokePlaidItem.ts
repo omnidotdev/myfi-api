@@ -1,4 +1,5 @@
 import { decryptToken } from "lib/encryption/tokenEncryption";
+import describeError from "lib/logging/describeError";
 import plaidClient from "./plaidClient";
 
 /**
@@ -19,7 +20,7 @@ export const revokePlaidItem = async (
   } catch (err) {
     console.warn(
       "[plaid] itemRemove failed; the item may remain active:",
-      err instanceof Error ? err.message : err,
+      describeError(err),
     );
     return false;
   }

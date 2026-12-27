@@ -10,6 +10,7 @@ import {
   journalLineTable,
 } from "lib/db/schema";
 import { toUnits } from "lib/invoicing/invoicePosting";
+import namedError from "lib/logging/namedError";
 
 import type { InferInsertModel } from "drizzle-orm";
 
@@ -61,7 +62,10 @@ export const voidCreditMemo = async (
   }
 
   if (await isPeriodLocked(bookId, voidDate)) {
-    throw new Error("Cannot void a credit memo into a closed period");
+    throw namedError(
+      "PeriodClosed",
+      "Cannot void a credit memo into a closed period",
+    );
   }
 
   const originalLines = await dbPool

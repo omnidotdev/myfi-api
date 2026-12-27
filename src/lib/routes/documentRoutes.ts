@@ -6,6 +6,7 @@ import { Elysia, t } from "elysia";
 import { emitAudit } from "lib/audit";
 import { dbPool } from "lib/db/db";
 import { documentTable, vendorTable } from "lib/db/schema";
+import describeError from "lib/logging/describeError";
 import { resolveCallerId } from "lib/middleware/bookAccess.middleware";
 import {
   deleteObject,
@@ -131,7 +132,7 @@ const documentRoutes = new Elysia({ prefix: "/api/documents" })
       try {
         await putObject(storageKey, bytes, file.type);
       } catch (err) {
-        console.error("[documents] upload failed:", err);
+        console.error("[documents] upload failed:", describeError(err));
         set.status = 500;
         return { error: "Could not store the document" };
       }
@@ -223,7 +224,7 @@ const documentRoutes = new Elysia({ prefix: "/api/documents" })
           },
         });
       } catch (err) {
-        console.error("[documents] download failed:", err);
+        console.error("[documents] download failed:", describeError(err));
         set.status = 500;
         return { error: "Could not retrieve the document" };
       }
@@ -257,7 +258,7 @@ const documentRoutes = new Elysia({ prefix: "/api/documents" })
       } catch (err) {
         console.warn(
           `[documents] Failed to delete object ${document.storageKey}:`,
-          err,
+          describeError(err),
         );
       }
 

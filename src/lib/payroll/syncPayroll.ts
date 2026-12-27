@@ -12,6 +12,7 @@ import {
 } from "lib/db/schema";
 import { decryptToken } from "lib/encryption/tokenEncryption";
 import { validateJournalLines } from "lib/journal/validateEntry";
+import namedError from "lib/logging/namedError";
 import { buildPayrollLines } from "./buildPayrollLines";
 import { fetchPayrolls } from "./gustoClient";
 
@@ -34,7 +35,10 @@ const syncPayroll = async (
   >,
 ) => {
   if (!connection.accessToken || !connection.companyId) {
-    throw new Error("Payroll connection missing access token or company ID");
+    throw namedError(
+      "PayrollCredentialsMissing",
+      "Payroll connection missing access token or company ID",
+    );
   }
 
   const accessToken = decryptToken(connection.accessToken);
@@ -59,7 +63,7 @@ const syncPayroll = async (
     .where(eq(bookTable.id, connection.bookId));
 
   if (!book) {
-    throw new Error(`Book not found: ${connection.bookId}`);
+    throw namedError("BookNotFound", `Book not found: ${connection.bookId}`);
   }
 
   // Pre-fetch account mappings for this book

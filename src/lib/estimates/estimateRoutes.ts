@@ -3,6 +3,7 @@ import { Elysia, t } from "elysia";
 
 import { dbPool } from "lib/db/db";
 import { customerTable, estimateLineTable, estimateTable } from "lib/db/schema";
+import describeError from "lib/logging/describeError";
 import {
   MANTLE_MANAGED_MESSAGE,
   isMantleManaged,
@@ -98,7 +99,7 @@ const estimateRoutes = new Elysia({ prefix: "/api/estimates" })
           set.status = 400;
           return { error: message };
         }
-        console.error("[estimates] create failed:", err);
+        console.error("[estimates] create failed:", describeError(err));
         set.status = 500;
         return { error: "Could not create the estimate" };
       }
@@ -139,7 +140,7 @@ const estimateRoutes = new Elysia({ prefix: "/api/estimates" })
           set.status = /not found/i.test(message) ? 404 : 400;
           return { error: message };
         }
-        console.error("[estimates] status update failed:", err);
+        console.error("[estimates] status update failed:", describeError(err));
         set.status = 500;
         return { error: "Could not update the estimate" };
       }
@@ -174,7 +175,7 @@ const estimateRoutes = new Elysia({ prefix: "/api/estimates" })
           set.status = /not found/i.test(message) ? 404 : 400;
           return { error: message };
         }
-        console.error("[estimates] convert failed:", err);
+        console.error("[estimates] convert failed:", describeError(err));
         set.status = 500;
         return { error: "Could not convert the estimate" };
       }
@@ -220,7 +221,10 @@ const estimateRoutes = new Elysia({ prefix: "/api/estimates" })
           set.status = /not found/i.test(message) ? 404 : 400;
           return { error: message };
         }
-        console.error("[estimates] progress invoice failed:", err);
+        console.error(
+          "[estimates] progress invoice failed:",
+          describeError(err),
+        );
         set.status = 500;
         return { error: "Could not create the progress invoice" };
       }

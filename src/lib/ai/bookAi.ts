@@ -1,3 +1,4 @@
+import describeError from "lib/logging/describeError";
 import { lookupBookAiScope } from "./bookAiScope";
 import { SYNAPSE_BASE_URL, synapseProvisioner } from "./synapse";
 
@@ -171,8 +172,7 @@ export const createBookAi = (deps: BookAiDeps) => {
             : `[ai] included AI allowance used for organization ${organizationId}, using rules only`,
         );
       } else {
-        const reason = err instanceof Error ? err.message : "unknown error";
-        log.warn(`[ai] AI categorization unavailable: ${reason}`);
+        log.warn(`[ai] AI categorization unavailable: ${describeError(err)}`);
       }
       return { status: kind };
     }

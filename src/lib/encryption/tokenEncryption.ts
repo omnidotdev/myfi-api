@@ -1,6 +1,7 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 
 import { TOKEN_ENCRYPTION_KEY } from "lib/config/env.config";
+import namedError from "lib/logging/namedError";
 
 const ALGORITHM = "aes-256-gcm";
 const IV_LENGTH = 12;
@@ -11,13 +12,19 @@ const IV_LENGTH = 12;
  */
 const getKeyBuffer = () => {
   if (!TOKEN_ENCRYPTION_KEY) {
-    throw new Error("TOKEN_ENCRYPTION_KEY is not configured");
+    throw namedError(
+      "EncryptionKeyMissing",
+      "TOKEN_ENCRYPTION_KEY is not configured",
+    );
   }
 
   const buf = Buffer.from(TOKEN_ENCRYPTION_KEY, "hex");
 
   if (buf.length !== 32) {
-    throw new Error("TOKEN_ENCRYPTION_KEY must be a 32-byte (64 hex char) key");
+    throw namedError(
+      "EncryptionKeyInvalid",
+      "TOKEN_ENCRYPTION_KEY must be a 32-byte (64 hex char) key",
+    );
   }
 
   return buf;
@@ -52,7 +59,7 @@ const decryptToken = (encrypted: string): string => {
   const parts = encrypted.split(":");
 
   if (parts.length !== 3) {
-    throw new Error("Invalid encrypted token format");
+    throw namedError("EncryptedTokenInvalid", "Invalid encrypted token format");
   }
 
   const [ivHex, tagHex, ciphertextHex] = parts;

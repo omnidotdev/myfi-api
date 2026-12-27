@@ -1,3 +1,4 @@
+import describeError from "lib/logging/describeError";
 import { runDueRecurring } from "./materializeRecurring";
 
 /**
@@ -19,7 +20,7 @@ const startScheduledRecurring = () => {
         );
       }
     } catch (err) {
-      console.error("[ScheduledRecurring] Failed:", err);
+      console.error("[ScheduledRecurring] Failed:", describeError(err));
     }
   };
 

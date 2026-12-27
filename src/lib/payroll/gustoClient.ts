@@ -1,3 +1,5 @@
+import namedError from "lib/logging/namedError";
+
 const BASE_URL = "https://api.gusto.com";
 
 type GustoPayroll = {
@@ -38,7 +40,11 @@ const fetchPayrolls = async (
   });
 
   if (!res.ok) {
-    throw new Error(`Gusto API error: ${res.status} ${res.statusText}`);
+    throw namedError(
+      "GustoRequestFailed",
+      `Gusto API error: ${res.status} ${res.statusText}`,
+      res.status,
+    );
   }
 
   return res.json();

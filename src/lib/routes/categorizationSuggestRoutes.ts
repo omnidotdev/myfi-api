@@ -1,6 +1,7 @@
 import { Elysia, t } from "elysia";
 
 import { suggestCategory } from "lib/categorization/suggestCategory";
+import describeError from "lib/logging/describeError";
 import { authorizeBook } from "lib/middleware/bookAccess.middleware";
 import { rateLimit } from "lib/middleware/rateLimit";
 
@@ -88,7 +89,7 @@ const categorizationSuggestRoutes = new Elysia({
 
       return { suggestion: outcome.value };
     } catch (err) {
-      console.error("[categorization] suggest failed:", err);
+      console.error("[categorization] suggest failed:", describeError(err));
       set.status = 500;
       return { error: "Could not generate a suggestion" };
     }

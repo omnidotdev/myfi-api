@@ -5,6 +5,7 @@ import { revalueForeignBalances } from "lib/accounting/revalueForeignBalances";
 import { emitAudit } from "lib/audit";
 import { dbPool } from "lib/db/db";
 import { accountingPeriodTable, reconciliationQueueTable } from "lib/db/schema";
+import describeError from "lib/logging/describeError";
 import { resolveCallerId } from "lib/middleware/bookAccess.middleware";
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -203,7 +204,7 @@ const periodRoutes = new Elysia({ prefix: "/api/periods" })
           set.status = /not found/i.test(message) ? 404 : 400;
           return { error: message };
         }
-        console.error("[periods] fx revaluation failed:", err);
+        console.error("[periods] fx revaluation failed:", describeError(err));
         set.status = 500;
         return { error: "Could not revalue foreign balances" };
       }

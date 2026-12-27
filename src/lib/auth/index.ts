@@ -1,4 +1,5 @@
 import {
+  AuthenticationError,
   createAccessTokenVerifier,
   extractOrgClaims,
   resolveAccessTokenMode,
@@ -10,6 +11,7 @@ import {
   AUTH_CLIENT_IDS,
   AUTH_JWKS_URL,
 } from "lib/config/env.config";
+import describeError from "lib/logging/describeError";
 
 import type { AccessTokenVerifier } from "@omnidotdev/providers";
 import type { Observer } from "lib/graphql/plugins/authentication.plugin";
@@ -119,7 +121,10 @@ export const resolveUserFromToken = async (
 
     return observer;
   } catch (err) {
-    console.error("[Auth] Token verification failed:", (err as Error).message);
+    console.error(
+      "[Auth] Token verification failed:",
+      err instanceof AuthenticationError ? err.code : describeError(err),
+    );
 
     return null;
   }
